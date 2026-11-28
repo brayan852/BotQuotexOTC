@@ -1,4 +1,23 @@
 import os
+import threading
+from http.server import HTTPServer, BaseHTTPRequestHandler
+
+# Servidor dummy para engañar a Render
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"Bot activo!")
+
+def iniciar_servidor():
+    puerto = int(os.getenv("PORT", 10000))
+    servidor = HTTPServer(("0.0.0.0", puerto), Handler)
+    servidor.serve_forever()
+
+# Lo arrancamos en un hilo aparte
+hilo = threading.Thread(target=iniciar_servidor, daemon=True)
+hilo.start()
+import os
 import asyncio
 import pandas as pd
 import numpy as np
