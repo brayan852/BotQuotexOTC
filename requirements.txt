@@ -1,4 +1,5 @@
-python-telegram-bot
 pandas
 numpy
 ta
+python-telegram-bot
+twelvedata
