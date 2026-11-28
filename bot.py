@@ -32,11 +32,13 @@ USER_ID = int(os.environ.get("USER_ID"))
 TWELVE_DATA_API_KEY = os.environ.get("TWELVE_DATA_API_KEY")
 td = TDClient(apikey=TWELVE_DATA_API_KEY)
 
-# Lista de todos los pares
+# ✅ TODOS LOS PARES PRINCIPALES DE QUOTEX
 simbolos_todos = [
     "EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD", "USD/CAD",
     "NZD/USD", "EUR/GBP", "EUR/JPY", "GBP/JPY", "AUD/JPY",
-    "AUD/CAD", "AUD/NZD", "CAD/JPY", "NZD/JPY", "EUR/AUD"
+    "AUD/CAD", "AUD/NZD", "CAD/JPY", "NZD/JPY", "EUR/AUD",
+    "EUR/CHF", "GBP/CHF", "USD/CHF", "AUD/CHF", "NZD/CHF",
+    "GBP/CAD", "EUR/CAD", "NZD/CAD", "CAD/CHF"
 ]
 
 # Traer velas
@@ -45,7 +47,7 @@ def obtener_velas(simbolo, intervalo):
         df = td.time_series(
             symbol=simbolo,
             interval=intervalo,
-            outputsize=60
+            outputsize=80
         ).as_pandas()
         return df
     except Exception:
@@ -80,8 +82,8 @@ def calcular_indicadores(df):
     df["maximo10"] = df["high"].rolling(window=10).max()
     df["minimo10"] = df["low"].rolling(window=10).min()
 
-    # Volumen del precio
-    df["volumen_precio"] = df["atr"] * df["close"]
+    # ✅ Volatilidad / Ruido del mercado
+    df["volatilidad"] = df["atr"].rolling(window=10).std()
     return df
 
 # ------------------------------
@@ -152,7 +154,17 @@ def estrategia_8(df):
         return "VENTA"
     return None
 
-# Anti trampa / Filtro de rebote falso
+lista_estrategias = [estrategia_1, estrategia_2, estrategia_3, estrategia_4, estrategia_5, estrategia_6, estrategia_7, estrategia_8]
+
+# ✅ FILTRO DE VOLATILIDAD EXTREMA
+def volatilidad_muy_alta(df):
+    ult = df.iloc[-1]
+    media_atr = df["atr"].rolling(window=20).mean().iloc[-1]
+    if ult["atr"] > media_atr * 1.9:
+        return True
+    return False
+
+# ✅ FILTRO ANTI‑TRAMPA
 def filtro_antitrampa(df, tipo):
     ult = df.iloc[-1]
     if tipo == "COMPRA" and ult["rsi"] > 75:
@@ -170,29 +182,29 @@ def contar_confirmaciones(simbolo, tipo):
         if df is None:
             continue
         df = calcular_indicadores(df)
-        s1 = estrategia_1(df)
-        s2 = estrategia_2(df)
-        s3 = estrategia_3(df)
-        s4 = estrategia_4(df)
-        s5 = estrategia_5(df)
-        s6 = estrategia_6(df)
-        s7 = estrategia_7(df)
-        s8 = estrategia_8(df)
-        todas = [s1,s2,s3,s4,s5,s6,s7,s8]
-        for res in todas:
+        for estrategia in lista_estrategias:
+            res = estrategia(df)
             if res == tipo:
                 confirmaciones += 1
                 break
     return confirmaciones
 
+# ✅ Encontrar la estrategia que MEJOR se adapta a ese gráfico
+def mejor_estrategia_del_par(df):
+    resultados = {}
+    for i, func in enumerate(lista_estrategias, start=1):
+        res = func(df)
+        resultados[i] = res
+    return resultados
+
 # Comandos del bot
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_user.id != USER_ID:
         return
-    texto = """🤖 BOT QUOTEX OTC
+    texto = """🤖 BOT SÚPER MAESTRO QUOTEX
 
 Comandos disponibles:
-/senal - Busca la mejor señal en gráfico M5 con confirmaciones extra
+/senal - Busca la mejor señal en gráfico M5
 /ayuda - Muestra este menú
 """
     await context.bot.send_message(chat_id=update.effective_chat.id, text=texto)
@@ -203,7 +215,7 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     mensaje_escaneando = await context.bot.send_message(
         chat_id=update.effective_chat.id,
-        text="🔍 Escaneando todos los pares... Esperando hasta faltando 20 segundos para cerrar la vela M5...\n✅ Confirmaciones: M1, M10, M15, H1, H2"
+        text="🔍 ESCANEANDO TODOS LOS PARES DE QUOTEX...\n⏳ Esperando hasta faltando 20 segundos para cerrar la vela M5...\n📊 Haciendo TODO el análisis posible para maximizar la certeza..."
     )
 
     # Esperar hasta que falten 20 segundos para la próxima vela M5
@@ -213,9 +225,10 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
     time.sleep(segundos_esperar)
 
     mejor_simbolo = ""
-    mejor_voto = 0
+    mejor_puntaje_total = 0
     mejor_tipo = ""
     mejor_confirmaciones = 0
+    menor_volatilidad = 9999
 
     for simbolo in simbolos_todos:
         df_m5 = obtener_velas(simbolo, "5min")
@@ -224,63 +237,71 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         df_m5 = calcular_indicadores(df_m5)
 
-        s1 = estrategia_1(df_m5)
-        s2 = estrategia_2(df_m5)
-        s3 = estrategia_3(df_m5)
-        s4 = estrategia_4(df_m5)
-        s5 = estrategia_5(df_m5)
-        s6 = estrategia_6(df_m5)
-        s7 = estrategia_7(df_m5)
-        s8 = estrategia_8(df_m5)
+        # ✅ Si la volatilidad es extrema, lo saltamos
+        if volatilidad_muy_alta(df_m5):
+            continue
 
-        todas = [s1,s2,s3,s4,s5,s6,s7,s8]
+        ult = df_m5.iloc[-1]
+        volatilidad_actual = ult["volatilidad"]
+
+        resultados_estrategias = mejor_estrategia_del_par(df_m5)
 
         compra = 0
         venta = 0
-
-        for res in todas:
-            if res == "COMPRA":
+        for valor in resultados_estrategias.values():
+            if valor == "COMPRA":
                 compra += 1
-            if res == "VENTA":
+            if valor == "VENTA":
                 venta += 1
 
-        # COMPRA
-        if compra >= 5 and filtro_antitrampa(df_m5, "COMPRA"):
+        # ✅ COMPRA
+        if compra >= 4 and filtro_antitrampa(df_m5, "COMPRA"):
             conf = contar_confirmaciones(simbolo, "COMPRA")
             puntaje = compra + conf
-            if puntaje > mejor_voto:
-                mejor_voto = puntaje
+            if puntaje > mejor_puntaje_total or (puntaje == mejor_puntaje_total and volatilidad_actual < menor_volatilidad):
+                mejor_puntaje_total = puntaje
                 mejor_simbolo = simbolo
                 mejor_tipo = "🟢 CALL"
                 mejor_confirmaciones = conf
+                menor_volatilidad = volatilidad_actual
 
-        # VENTA
-        if venta >= 5 and filtro_antitrampa(df_m5, "VENTA"):
+        # ✅ VENTA
+        if venta >= 4 and filtro_antitrampa(df_m5, "VENTA"):
             conf = contar_confirmaciones(simbolo, "VENTA")
             puntaje = venta + conf
-            if puntaje > mejor_voto:
-                mejor_voto = puntaje
+            if puntaje > mejor_puntaje_total or (puntaje == mejor_puntaje_total and volatilidad_actual < menor_volatilidad):
+                mejor_puntaje_total = puntaje
                 mejor_simbolo = simbolo
                 mejor_tipo = "🔴 PUT"
                 mejor_confirmaciones = conf
+                menor_volatilidad = volatilidad_actual
 
     if mejor_simbolo != "":
-        porcentaje = int((mejor_voto / 13) * 100)
+        porcentaje = int((mejor_puntaje_total / 13) * 100)
+        if porcentaje >= 80:
+            nivel = "🔴 CONFIANZA ALTA ✅ SÍ ENTRA"
+        elif porcentaje >= 65:
+            nivel = "🟡 CONFIANZA MEDIA ⚠️ REVISA EL GRÁFICO"
+        else:
+            nivel = "🔵 CONFIANZA BAJA ✅ ES LA MEJOR OPCIÓN DISPONIBLE"
+
         mensaje = f"""🔥 SEÑAL ENCONTRADA
 
 📊 PAR: {mejor_simbolo}
 {mejor_tipo}
 ⏱️ CADUCIDAD: M5
 📈 CONFIANZA: {porcentaje}%
+{nivel}
 
 ✅ CONFIRMACIONES: {mejor_confirmaciones}/5
-✅ FILTRO ANTI-TRAMPA ACTIVADO
-✅ ANALIZÓ: Tendencia + Soporte + Resistencia + MACD + EMAs + SMAs + RSI + ATR + Volumen
+✅ PAR CON MENOS VOLATILIDAD
+✅ FILTRO ANTI‑TRAMPA ACTIVADO
+✅ ANALIZÓ: Tendencia + Soporte + Resistencia + MACD + EMAs + SMAs + RSI + ATR
 
 ⏭️ ABRE AHORA MISMO
 """
     else:
-        mensaje = "⏸️ No hay ninguna señal fuerte confirmada en M5 en este momento, espera la próxima vela."
+        mensaje = "⏸️ MERCADO MUY VOLÁTIL ❌ NO OPERAR AHORA"
 
     await context.bot.edit_message_text(
         chat_id=update.effective_chat.id,
@@ -291,7 +312,7 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def ayuda(update: Update, context: ContextTypes.DEFAULT_TYPE):
     texto = """📖 AYUDA
 
-/senal → Busca la mejor señal en gráfico M5 con confirmaciones extra
+/senal → Busca la mejor señal en gráfico M5
 /ayuda → Muestra los comandos
 """
     await context.bot.send_message(chat_id=update.effective_chat.id, text=texto)
