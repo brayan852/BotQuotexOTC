@@ -28,7 +28,6 @@ hilo_ping.start()
 
 # Variables secretas
 BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN")
-CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID")
 TD_API_KEY = os.environ.get("TWELVEDATA_API_KEY")
 td = TDClient(apikey=TD_API_KEY)
 
@@ -37,8 +36,7 @@ simbolos_todos = [
     "EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD", "USD/CAD",
     "NZD/USD", "EUR/GBP", "EUR/JPY", "GBP/JPY", "AUD/JPY",
     "AUD/CAD", "AUD/NZD", "CAD/JPY", "NZD/JPY", "EUR/AUD",
-    "EUR/CHF", "GBP/CHF", "USD/CHF", "AUD/CHF", "NZD/CHF",
-    "GBP/CAD", "EUR/CAD", "NZD/CAD", "CAD/CHF"
+    "EUR/CHF", "GBP/CHF", "USD/CHF"
 ]
 
 def obtener_velas(simbolo, intervalo):
@@ -75,10 +73,6 @@ def calcular_indicadores(df):
     df["stoch_d"] = stoch.stoch_signal()
 
     df["atr"] = ta.volatility.average_true_range(df["high"], df["low"], df["close"], window=14)
-
-    df["max10"] = df["high"].rolling(10).max()
-    df["min10"] = df["low"].rolling(10).min()
-    df["volatilidad"] = df["atr"].rolling(10).std()
     return df
 
 def estrategia_1(df):
@@ -115,23 +109,11 @@ def estrategia_4(df):
 
 def estrategia_5(df):
     u = df.iloc[-1]
-    if u["close"] > u["max10"] and u["sma50"] < u["close"]:
+    if u["close"] > u["sma50"]:
         return "COMPRA"
-    if u["close"] < u["min10"] and u["sma50"] > u["close"]:
+    if u["close"] < u["sma50"]:
         return "VENTA"
     return None
-
-def analisis_profundo_libre(df):
-    u = df.iloc[-1]
-    if u["close"] > u["ema26"] and u["close"] > u["sma50"] and u["adx"] > 18:
-        return "COMPRA"
-    if u["close"] < u["ema26"] and u["close"] < u["sma50"] and u["adx"] > 18:
-        return "VENTA"
-    # ✅ Si ninguna estrategia encaja, se fija en la tendencia principal con la EMA26
-    if u["close"] > u["ema26"]:
-        return "COMPRA"
-    else:
-        return "VENTA"
 
 lista_estrategias = [estrategia_1, estrategia_2, estrategia_3, estrategia_4, estrategia_5]
 
@@ -145,7 +127,7 @@ def filtro_antitrampa(df, tipo):
 
 def contar_confirmaciones(simbolo, tipo):
     confirmaciones = 0
-    for marco in ["10min", "15min", "1h", "2h"]:
+    for marco in ["10min", "15min", "1h"]:
         df = obtener_velas(simbolo, marco)
         if df is None:
             continue
@@ -178,11 +160,10 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
             break
         time.sleep(1)
 
-    mejor_simbolo = ""
-    mejor_puntaje = 0
-    mejor_tipo = ""
+    mejor_simbolo = simbolos_todos[0]
+    mejor_puntaje = 1
+    mejor_tipo = "🟢 CALL"
     mejor_conf = 0
-    menor_volatilidad = 9999
 
     for simbolo in simbolos_todos:
         df = obtener_velas(simbolo, "15min")
@@ -190,7 +171,6 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
             continue
         df = calcular_indicadores(df)
         u = df.iloc[-1]
-        vol_actual = u["volatilidad"]
 
         resultado = None
         for est in lista_estrategias:
@@ -198,24 +178,26 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
             if res is not None:
                 resultado = res
                 break
+
         if resultado is None:
-            resultado = analisis_profundo_libre(df)
+            if u["close"] > u["ema26"]:
+                resultado = "COMPRA"
+            else:
+                resultado = "VENTA"
 
         if resultado is not None and filtro_antitrampa(df, resultado):
             conf = contar_confirmaciones(simbolo, resultado)
             puntaje = 1 + conf
-            if puntaje > mejor_puntaje or (puntaje == mejor_puntaje and vol_actual < menor_volatilidad):
+            if puntaje > mejor_puntaje:
                 mejor_puntaje = puntaje
                 mejor_simbolo = simbolo
                 mejor_tipo = "🟢 CALL" if resultado == "COMPRA" else "🔴 PUT"
                 mejor_conf = conf
-                menor_volatilidad = vol_actual
 
-    # ✅ CÁLCULO CORREGIDO DEL PORCENTAJE
-    porcentaje = int((mejor_puntaje / 5) * 100)
-    if porcentaje >= 80:
+    porcentaje = int((mejor_puntaje / 4) * 100)
+    if porcentaje >= 75:
         nivel = "🔴 CONFIANZA ALTA ✅ SÍ ENTRA"
-    elif porcentaje >= 60:
+    elif porcentaje >= 50:
         nivel = "🟡 CONFIANZA MEDIA ⚠️ REVISA EL GRÁFICO"
     else:
         nivel = "🔵 CONFIANZA BAJA ✅ ES LA MEJOR OPCIÓN DISPONIBLE"
@@ -228,10 +210,10 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
 📈 CONFIANZA: {porcentaje}%
 {nivel}
 
-✅ CONFIRMACIONES: {mejor_conf}/4
+✅ CONFIRMACIONES: {mejor_conf}/3
 ✅ FILTRO ANTI‑TRAMPA ACTIVADO
 ✅ SERVIDOR PING ACTIVO (Render no se cae)
-✅ ANALIZÓ: Tendencia + Soporte + Resistencia + MACD + EMAs + SMAs + RSI + ATR
+✅ ANALIZÓ: Tendencia + MACD + EMAs + SMAs + RSI + ATR
 
 ⏭️ ABRE AHORA MISMO
 """
