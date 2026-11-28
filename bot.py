@@ -109,9 +109,9 @@ def estrategia_4(df):
 
 def estrategia_5(df):
     u = df.iloc[-1]
-    if u["close"] > u["sma50"]:
+    if u["close"] > u["sma50"] and u["ema12"] > u["ema26"] and u["adx"] > 25:
         return "COMPRA"
-    if u["close"] < u["sma50"]:
+    if u["close"] < u["sma50"] and u["ema12"] < u["ema26"] and u["adx"] > 25:
         return "VENTA"
     return None
 
@@ -127,7 +127,8 @@ def filtro_antitrampa(df, tipo):
 
 def contar_confirmaciones(simbolo, tipo):
     confirmaciones = 0
-    for marco in ["10min", "15min", "1h"]:
+    # ✅ AHORA REVISA: M15, M30, 1H y 2H
+    for marco in ["15min", "30min", "1h", "2h"]:
         df = obtener_velas(simbolo, marco)
         if df is None:
             continue
@@ -144,7 +145,6 @@ def segundos_faltantes_vela_m15():
     minuto = ahora.minute
     segundo = ahora.second
     resto = minuto % 15
-    # La vela M15 cierra cuando resto = 0
     segundos_hasta_cierre = ((14 - resto) * 60) + (60 - segundo)
     return segundos_hasta_cierre
 
@@ -154,12 +154,18 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
     mensaje = await update.message.reply_text("🔍 EMPECÉ A ANALIZAR TODOS LOS PARES\n⏳ Esperando a que falten 20 segundos para que cierre la vela M15...")
 
-    # ✅ ESPERA HASTA QUE FALTEN 20 SEGUNDOS
+    # ✅ LÍMITE MÁXIMO DE 90 SEGUNDOS PARA NUNCA QUEDARSE PEGADO
+    maximo_tiempo_espera = 90
+    tiempo_transcurrido = 0
+
     while True:
         seg_faltantes = segundos_faltantes_vela_m15()
         if seg_faltantes <= 20:
             break
+        if tiempo_transcurrido >= maximo_tiempo_espera:
+            break
         time.sleep(1)
+        tiempo_transcurrido += 1
 
     mejor_simbolo = "EUR/USD"
     mejor_puntaje = 1
@@ -181,10 +187,15 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 break
 
         if resultado is None:
-            if u["close"] > u["ema26"]:
+            if u["close"] > u["ema26"] and u["adx"] > 20:
                 resultado = "COMPRA"
-            else:
+            elif u["close"] < u["ema26"] and u["adx"] > 20:
                 resultado = "VENTA"
+            else:
+                if u["close"] > u["ema26"]:
+                    resultado = "COMPRA"
+                else:
+                    resultado = "VENTA"
 
         if resultado is not None and filtro_antitrampa(df, resultado):
             conf = contar_confirmaciones(simbolo, resultado)
@@ -195,8 +206,8 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 mejor_tipo = "🟢 CALL" if resultado == "COMPRA" else "🔴 PUT"
                 mejor_conf = conf
 
-    porcentaje = int((mejor_puntaje / 4) * 100)
-    if porcentaje >= 75:
+    porcentaje = int((mejor_puntaje / 5) * 100)
+    if porcentaje >= 80:
         nivel = "🔴 CONFIANZA ALTA ✅ SÍ ENTRA"
     elif porcentaje >= 50:
         nivel = "🟡 CONFIANZA MEDIA ⚠️ REVISA EL GRÁFICO"
@@ -211,7 +222,7 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
 📈 CONFIANZA: {porcentaje}%
 {nivel}
 
-✅ CONFIRMACIONES: {mejor_conf}/3
+✅ CONFIRMACIONES: {mejor_conf}/4
 ✅ FILTRO ANTI‑TRAMPA ACTIVADO
 ✅ SERVIDOR PING ACTIVO (Render no se cae)
 ✅ ANALIZÓ: 5 Estrategias + Tendencia principal
