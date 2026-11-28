@@ -173,7 +173,7 @@ def filtro_antitrampa(df, tipo):
         return False
     return True
 
-# Contar confirmaciones en los demás marcos de tiempo
+# Contar confirmaciones en los demás marcos de tiempo (OPCIONAL)
 def contar_confirmaciones(simbolo, tipo):
     marcos = ["1min", "10min", "15min", "1h", "2h"]
     confirmaciones = 0
@@ -189,13 +189,16 @@ def contar_confirmaciones(simbolo, tipo):
                 break
     return confirmaciones
 
-# ✅ Encontrar la estrategia que MEJOR se adapta a ese gráfico
-def mejor_estrategia_del_par(df):
-    resultados = {}
-    for i, func in enumerate(lista_estrategias, start=1):
-        res = func(df)
-        resultados[i] = res
-    return resultados
+# ✅ ANÁLISIS LIBRE PROFUNDO SI NINGUNA ESTRATEGIA LE FUNCIONA
+def analisis_libre(df):
+    ult = df.iloc[-1]
+    # COMPRA
+    if ult["close"] > ult["ema26"] and ult["close"] > ult["sma50"] and ult["adx"] > 20:
+        return "COMPRA"
+    # VENTA
+    if ult["close"] < ult["ema26"] and ult["close"] < ult["sma50"] and ult["adx"] > 20:
+        return "VENTA"
+    return None
 
 # Comandos del bot
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -215,7 +218,7 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     mensaje_escaneando = await context.bot.send_message(
         chat_id=update.effective_chat.id,
-        text="🔍 ESCANEANDO TODOS LOS PARES DE QUOTEX...\n⏳ Esperando hasta faltando 20 segundos para cerrar la vela M5...\n📊 Haciendo TODO el análisis posible para maximizar la certeza..."
+        text="🔍 ESCANEANDO TODOS LOS PARES DE QUOTEX...\n⏳ Esperando hasta faltando 20 segundos para cerrar la vela M5...\n📊 Probando cada estrategia una por una... Si ninguna funciona, hace análisis libre profundo..."
     )
 
     # Esperar hasta que falten 20 segundos para la próxima vela M5
@@ -244,40 +247,31 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
         ult = df_m5.iloc[-1]
         volatilidad_actual = ult["volatilidad"]
 
-        resultados_estrategias = mejor_estrategia_del_par(df_m5)
+        # ✅ PRUEBA CADA ESTRATEGIA UNA POR UNA
+        resultado_encontrado = None
+        for estrategia in lista_estrategias:
+            res = estrategia(df_m5)
+            if res is not None:
+                resultado_encontrado = res
+                break
 
-        compra = 0
-        venta = 0
-        for valor in resultados_estrategias.values():
-            if valor == "COMPRA":
-                compra += 1
-            if valor == "VENTA":
-                venta += 1
+        # ✅ SI NINGUNA ESTRATEGIA LE FUNCIONA, HACE ANÁLISIS LIBRE
+        if resultado_encontrado is None:
+            resultado_encontrado = analisis_libre(df_m5)
 
-        # ✅ COMPRA
-        if compra >= 4 and filtro_antitrampa(df_m5, "COMPRA"):
-            conf = contar_confirmaciones(simbolo, "COMPRA")
-            puntaje = compra + conf
+        if resultado_encontrado is not None and filtro_antitrampa(df_m5, resultado_encontrado):
+            conf = contar_confirmaciones(simbolo, resultado_encontrado)
+            puntaje = 1 + conf
+
             if puntaje > mejor_puntaje_total or (puntaje == mejor_puntaje_total and volatilidad_actual < menor_volatilidad):
                 mejor_puntaje_total = puntaje
                 mejor_simbolo = simbolo
-                mejor_tipo = "🟢 CALL"
-                mejor_confirmaciones = conf
-                menor_volatilidad = volatilidad_actual
-
-        # ✅ VENTA
-        if venta >= 4 and filtro_antitrampa(df_m5, "VENTA"):
-            conf = contar_confirmaciones(simbolo, "VENTA")
-            puntaje = venta + conf
-            if puntaje > mejor_puntaje_total or (puntaje == mejor_puntaje_total and volatilidad_actual < menor_volatilidad):
-                mejor_puntaje_total = puntaje
-                mejor_simbolo = simbolo
-                mejor_tipo = "🔴 PUT"
+                mejor_tipo = "🟢 CALL" if resultado_encontrado == "COMPRA" else "🔴 PUT"
                 mejor_confirmaciones = conf
                 menor_volatilidad = volatilidad_actual
 
     if mejor_simbolo != "":
-        porcentaje = int((mejor_puntaje_total / 13) * 100)
+        porcentaje = int((mejor_puntaje_total / 6) * 100)
         if porcentaje >= 80:
             nivel = "🔴 CONFIANZA ALTA ✅ SÍ ENTRA"
         elif porcentaje >= 65:
@@ -293,8 +287,7 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
 📈 CONFIANZA: {porcentaje}%
 {nivel}
 
-✅ CONFIRMACIONES: {mejor_confirmaciones}/5
-✅ PAR CON MENOS VOLATILIDAD
+✅ CONFIRMACIONES OPCIONALES: {mejor_confirmaciones}/5
 ✅ FILTRO ANTI‑TRAMPA ACTIVADO
 ✅ ANALIZÓ: Tendencia + Soporte + Resistencia + MACD + EMAs + SMAs + RSI + ATR
 
