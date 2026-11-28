@@ -127,7 +127,11 @@ def analisis_profundo_libre(df):
         return "COMPRA"
     if u["close"] < u["ema26"] and u["close"] < u["sma50"] and u["adx"] > 18:
         return "VENTA"
-    return None
+    # ✅ Si ninguna estrategia encaja, se fija en la tendencia principal con la EMA26
+    if u["close"] > u["ema26"]:
+        return "COMPRA"
+    else:
+        return "VENTA"
 
 lista_estrategias = [estrategia_1, estrategia_2, estrategia_3, estrategia_4, estrategia_5]
 
@@ -207,10 +211,11 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 mejor_conf = conf
                 menor_volatilidad = vol_actual
 
-    porcentaje = int((mejor_puntaje / 6) * 100)
+    # ✅ CÁLCULO CORREGIDO DEL PORCENTAJE
+    porcentaje = int((mejor_puntaje / 5) * 100)
     if porcentaje >= 80:
         nivel = "🔴 CONFIANZA ALTA ✅ SÍ ENTRA"
-    elif porcentaje >= 65:
+    elif porcentaje >= 60:
         nivel = "🟡 CONFIANZA MEDIA ⚠️ REVISA EL GRÁFICO"
     else:
         nivel = "🔵 CONFIANZA BAJA ✅ ES LA MEJOR OPCIÓN DISPONIBLE"
