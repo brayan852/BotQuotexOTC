@@ -432,4 +432,10 @@ if __name__ == "__main__":
 
     start_handler = CommandHandler("start", start)
     senal_handler = CommandHandler("senal", senal)
-    ayuda_handler = CommandHandler("
+    ayuda_handler = CommandHandler("ayuda", ayuda)
+
+application.add_handler(start_handler)
+application.add_handler(senal_handler)
+application.add_handler(ayuda_handler)
+
+application.run_polling()
