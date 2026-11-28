@@ -160,7 +160,7 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
             break
         time.sleep(1)
 
-    mejor_simbolo = simbolos_todos[0]
+    mejor_simbolo = "EUR/USD"
     mejor_puntaje = 1
     mejor_tipo = "🟢 CALL"
     mejor_conf = 0
@@ -173,12 +173,14 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
         u = df.iloc[-1]
 
         resultado = None
+        # ✅ PRIMERO BUSCA SI ALGUNA DE LAS 5 ESTRATEGIAS ENCAJA
         for est in lista_estrategias:
             res = est(df)
             if res is not None:
                 resultado = res
                 break
 
+        # ✅ SI NINGUNA ESTRATEGIA ENCAJA, DECIDE POR LA TENDENCIA
         if resultado is None:
             if u["close"] > u["ema26"]:
                 resultado = "COMPRA"
@@ -213,7 +215,7 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
 ✅ CONFIRMACIONES: {mejor_conf}/3
 ✅ FILTRO ANTI‑TRAMPA ACTIVADO
 ✅ SERVIDOR PING ACTIVO (Render no se cae)
-✅ ANALIZÓ: Tendencia + MACD + EMAs + SMAs + RSI + ATR
+✅ ANALIZÓ: 5 Estrategias + Tendencia principal
 
 ⏭️ ABRE AHORA MISMO
 """
