@@ -139,24 +139,25 @@ def contar_confirmaciones(simbolo, tipo):
                 break
     return confirmaciones
 
-def segundos_para_cerrar_m15():
+def segundos_faltantes_vela_m15():
     ahora = datetime.now()
     minuto = ahora.minute
     segundo = ahora.second
     resto = minuto % 15
-    minutos_faltantes = 14 - resto
-    segundos_totales = (minutos_faltantes * 60) + (60 - segundo)
-    return segundos_totales
+    # La vela M15 cierra cuando resto = 0
+    segundos_hasta_cierre = ((14 - resto) * 60) + (60 - segundo)
+    return segundos_hasta_cierre
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text("🤖 BOT M15 ACTIVO\nUsa /senal para buscar la mejor señal")
 
 async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    mensaje = await update.message.reply_text("🔍 EMPECÉ A ANALIZAR TODOS LOS PARES\n⏳ Voy a analizar profundo hasta que falten 20 segundos para la vela M15 nueva...")
+    mensaje = await update.message.reply_text("🔍 EMPECÉ A ANALIZAR TODOS LOS PARES\n⏳ Esperando a que falten 20 segundos para que cierre la vela M15...")
 
+    # ✅ ESPERA HASTA QUE FALTEN 20 SEGUNDOS
     while True:
-        seg = segundos_para_cerrar_m15()
-        if seg <= 20:
+        seg_faltantes = segundos_faltantes_vela_m15()
+        if seg_faltantes <= 20:
             break
         time.sleep(1)
 
@@ -173,14 +174,12 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
         u = df.iloc[-1]
 
         resultado = None
-        # ✅ PRIMERO BUSCA SI ALGUNA DE LAS 5 ESTRATEGIAS ENCAJA
         for est in lista_estrategias:
             res = est(df)
             if res is not None:
                 resultado = res
                 break
 
-        # ✅ SI NINGUNA ESTRATEGIA ENCAJA, DECIDE POR LA TENDENCIA
         if resultado is None:
             if u["close"] > u["ema26"]:
                 resultado = "COMPRA"
