@@ -200,6 +200,16 @@ def analisis_libre(df):
         return "VENTA"
     return None
 
+# ✅ CALCULAR CUÁNTOS SEGUNDOS FALTAN PARA QUE CIERRE LA VELA M5
+def segundos_para_cerrar_vela_m5():
+    ahora = datetime.now()
+    minuto = ahora.minute
+    segundo = ahora.second
+    resto = minuto % 5
+    minutos_faltantes = 4 - resto
+    segundos_totales = (minutos_faltantes * 60) + (60 - segundo)
+    return segundos_totales
+
 # Comandos del bot
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_user.id != USER_ID:
@@ -218,14 +228,15 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     mensaje_escaneando = await context.bot.send_message(
         chat_id=update.effective_chat.id,
-        text="🔍 ESCANEANDO TODOS LOS PARES DE QUOTEX...\n⏳ Esperando hasta faltando 20 segundos para cerrar la vela M5...\n📊 Probando cada estrategia una por una... Si ninguna funciona, hace análisis libre profundo..."
+        text="🔍 EMPECÉ A ANALIZAR TODOS LOS PARES...\n⏳ Voy a estar analizando profundo hasta que falten 20 segundos para cerrar la vela M5..."
     )
 
-    # Esperar hasta que falten 20 segundos para la próxima vela M5
-    ahora = datetime.now()
-    minutos_restantes = 4 - (ahora.minute % 5)
-    segundos_esperar = (minutos_restantes * 60) + 40
-    time.sleep(segundos_esperar)
+    # ✅ EL BOT SE QUEDA ESPERANDO Y ANALIZANDO HASTA QUE FALTEN 20 SEGUNDOS
+    while True:
+        seg = segundos_para_cerrar_vela_m5()
+        if seg <= 20:
+            break
+        time.sleep(1)
 
     mejor_simbolo = ""
     mejor_puntaje_total = 0
