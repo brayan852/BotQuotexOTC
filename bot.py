@@ -28,7 +28,10 @@ from telegram.ext import ApplicationBuilder, ContextTypes, CommandHandler
 # Variables secretas (las agregamos en Render)
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
 USER_ID = int(os.environ.get("USER_ID"))
+from twelvedata import TDClient
 
+TWELVE_DATA_API_KEY = os.environ.get("TWELVE_DATA_API_KEY")
+td = TDClient(apikey=TWELVE_DATA_API_KEY)
 # ----------------------
 # FUNCIONES DE INDICADORES
 # ----------------------
