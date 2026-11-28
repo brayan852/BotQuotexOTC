@@ -1,9 +1,8 @@
 import os
 import threading
-import time
+import asyncio
 from datetime import datetime
 from http.server import HTTPServer, BaseHTTPRequestHandler
-import asyncio
 import pandas as pd
 import numpy as np
 import ta
@@ -11,12 +10,12 @@ from telegram import Update
 from telegram.ext import ApplicationBuilder, ContextTypes, CommandHandler
 from twelvedata import TDClient
 
-# ✅ SERVIDOR PING PARA QUE RENDER NO SE CAIGA
+# ✅ SERVIDOR PING
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
         self.end_headers()
-        self.wfile.write(b"Bot activo! No me apagues Render!")
+        self.wfile.write(b"Bot activo!")
 
 def iniciar_servidor_ping():
     puerto = int(os.getenv("PORT", 8080))
@@ -26,12 +25,10 @@ def iniciar_servidor_ping():
 hilo_ping = threading.Thread(target=iniciar_servidor_ping, daemon=True)
 hilo_ping.start()
 
-# Variables secretas
 BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN")
 TD_API_KEY = os.environ.get("TWELVEDATA_API_KEY")
 td = TDClient(apikey=TD_API_KEY)
 
-# Todos los pares
 simbolos_todos = [
     "EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD", "USD/CAD",
     "NZD/USD", "EUR/GBP", "EUR/JPY", "GBP/JPY", "AUD/JPY",
@@ -125,20 +122,12 @@ def filtro_antitrampa(df, tipo):
         return False
     return True
 
-def contar_confirmaciones(simbolo, tipo):
-    confirmaciones = 0
-    # ✅ AHORA REVISA: M15, M30, 1H y 2H
-    for marco in ["15min", "30min", "1h", "2h"]:
-        df = obtener_velas(simbolo, marco)
-        if df is None:
-            continue
-        df = calcular_indicadores(df)
-        for est in lista_estrategias:
-            res = est(df)
-            if res == tipo:
-                confirmaciones += 1
-                break
-    return confirmaciones
+def tendencia_marco(df):
+    u = df.iloc[-1]
+    if u["close"] > u["ema26"]:
+        return "COMPRA"
+    else:
+        return "VENTA"
 
 def segundos_faltantes_vela_m15():
     ahora = datetime.now()
@@ -154,17 +143,16 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
     mensaje = await update.message.reply_text("🔍 EMPECÉ A ANALIZAR TODOS LOS PARES\n⏳ Esperando a que falten 20 segundos para que cierre la vela M15...")
 
-    # ✅ LÍMITE MÁXIMO DE 90 SEGUNDOS PARA NUNCA QUEDARSE PEGADO
+    # ✅ ESPERA ASÍNCRONA: asyncio.sleep() NO BLOQUEA
     maximo_tiempo_espera = 90
     tiempo_transcurrido = 0
-
     while True:
         seg_faltantes = segundos_faltantes_vela_m15()
         if seg_faltantes <= 20:
             break
         if tiempo_transcurrido >= maximo_tiempo_espera:
             break
-        time.sleep(1)
+        await asyncio.sleep(1)
         tiempo_transcurrido += 1
 
     mejor_simbolo = "EUR/USD"
@@ -172,41 +160,67 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
     mejor_tipo = "🟢 CALL"
     mejor_conf = 0
 
+    marcos = ["15min", "30min", "1h", "2h"]
+
     for simbolo in simbolos_todos:
-        df = obtener_velas(simbolo, "15min")
-        if df is None:
+        df_m15 = obtener_velas(simbolo, "15min")
+        if df_m15 is None:
             continue
-        df = calcular_indicadores(df)
-        u = df.iloc[-1]
+        df_m15 = calcular_indicadores(df_m15)
+        u = df_m15.iloc[-1]
 
         resultado = None
         for est in lista_estrategias:
-            res = est(df)
+            res = est(df_m15)
             if res is not None:
                 resultado = res
                 break
 
         if resultado is None:
-            if u["close"] > u["ema26"] and u["adx"] > 20:
-                resultado = "COMPRA"
-            elif u["close"] < u["ema26"] and u["adx"] > 20:
-                resultado = "VENTA"
-            else:
-                if u["close"] > u["ema26"]:
-                    resultado = "COMPRA"
-                else:
-                    resultado = "VENTA"
+            resultado = tendencia_marco(df_m15)
 
-        if resultado is not None and filtro_antitrampa(df, resultado):
-            conf = contar_confirmaciones(simbolo, resultado)
-            puntaje = 1 + conf
-            if puntaje > mejor_puntaje:
-                mejor_puntaje = puntaje
-                mejor_simbolo = simbolo
-                mejor_tipo = "🟢 CALL" if resultado == "COMPRA" else "🔴 PUT"
-                mejor_conf = conf
+        if not filtro_antitrampa(df_m15, resultado):
+            continue
 
-    porcentaje = int((mejor_puntaje / 5) * 100)
+        # ✅ PUNTOS EXTRA PARA SUBIR LA CONFIANZA
+        puntaje = 1
+
+        # Puntos si coincide la tendencia en M15, M30, 1H y 2H
+        contador_tendencia = 0
+        for marco in marcos:
+            df = obtener_velas(simbolo, marco)
+            if df is None:
+                continue
+            df = calcular_indicadores(df)
+            if tendencia_marco(df) == resultado:
+                contador_tendencia += 1
+        puntaje += contador_tendencia
+
+        # Puntos extra si el ADX es fuerte
+        if u["adx"] > 25:
+            puntaje += 1
+        if u["adx"] > 30:
+            puntaje += 1
+
+        # Puntos extra si el MACD va a favor
+        if resultado == "COMPRA" and u["macd"] > u["macd_signal"]:
+            puntaje += 1
+        if resultado == "VENTA" and u["macd"] < u["macd_signal"]:
+            puntaje += 1
+
+        # Puntos extra si el precio está por encima o debajo de la SMA50
+        if resultado == "COMPRA" and u["close"] > u["sma50"]:
+            puntaje += 1
+        if resultado == "VENTA" and u["close"] < u["sma50"]:
+            puntaje += 1
+
+        if puntaje > mejor_puntaje:
+            mejor_puntaje = puntaje
+            mejor_simbolo = simbolo
+            mejor_tipo = "🟢 CALL" if resultado == "COMPRA" else "🔴 PUT"
+            mejor_conf = contador_tendencia
+
+    porcentaje = int((mejor_puntaje / 10) * 100)
     if porcentaje >= 80:
         nivel = "🔴 CONFIANZA ALTA ✅ SÍ ENTRA"
     elif porcentaje >= 50:
@@ -224,8 +238,8 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 ✅ CONFIRMACIONES: {mejor_conf}/4
 ✅ FILTRO ANTI‑TRAMPA ACTIVADO
-✅ SERVIDOR PING ACTIVO (Render no se cae)
-✅ ANALIZÓ: 5 Estrategias + Tendencia principal
+✅ SERVIDOR PING ACTIVO
+✅ ANALIZÓ: 5 Estrategias + ADX + MACD + SMA50 + Tendencia en M15, M30, 1H y 2H
 
 ⏭️ ABRE AHORA MISMO
 """
