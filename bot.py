@@ -417,4 +417,11 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
 🕒 HORA DE ENTRADA: {hora_entrada.strftime("%H:%M")}
 🕕 HORA DE VENCIMIENTO: {hora_vencimiento.strftime("%H:%M")}
 
-✅ ESTRATEGIAS COINCIDENTES:
+✅ ESTRATEGIAS COINCIDENTES: {coincidencias_estrategias}/8
+✅ FILTROS APROBADOS: {filtros_aprobados}/20
+✅ SERVIDOR PING ACTIVO
+✅ ANALIZÓ: TODOS LOS PARES + 8 Estrategias + Tendencia + Estructura + Liquidez + Multi Temporalidad
+
+⏭️ ABRE AHORA MISMO
+"""
+   
