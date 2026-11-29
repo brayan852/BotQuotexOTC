@@ -1,5 +1,5 @@
 pandas
 numpy
 ta
-python-telegram-bot
+python-telegram-bot>=20,<22
 twelvedata
