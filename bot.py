@@ -1,4 +1,4 @@
-import os
+ import os
 import threading
 import asyncio
 from datetime import datetime, timedelta
@@ -318,14 +318,12 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
         conteo_coincidencias = 0
         resultados_encontrados = []
 
-        # Primero prueba las 8 estrategias
         for est in lista_estrategias:
             res = est(df_m15)
             if res is not None:
                 conteo_coincidencias += 1
                 resultados_encontrados.append(res)
 
-        # Si no encontró nada con las 8, usa la estrategia libre
         if len(resultados_encontrados) == 0:
             res_libre = estrategia_libre(df_m15)
             if res_libre is not None:
@@ -392,7 +390,6 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if cuerpo > mecha_sup and cuerpo > mecha_inf:
             puntaje += 5
 
-        # ✅ Si este par tiene mayor puntuación, lo guarda
         if puntaje > mejor_puntaje:
             mejor_puntaje = puntaje
             mejor_simbolo = simbolo
@@ -409,7 +406,7 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
     else:
         nivel = "🔵 CONFLUENCIA BAJA ❌ MEJOR ESPERAR"
 
-       texto_final = "🔥 ANÁLISIS COMPLETADO\n\n"
+    texto_final = "🔥 ANÁLISIS COMPLETADO\n\n"
     texto_final += f"📊 PAR: {mejor_simbolo}\n"
     texto_final += f"{mejor_tipo}\n"
     texto_final += "⏱️ CADUCIDAD: M15\n"
@@ -422,7 +419,7 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
     texto_final += "✅ SERVIDOR PING ACTIVO\n"
     texto_final += "✅ ANALIZÓ: TODOS LOS PARES + 8 ESTRATEGIAS + TENDENCIA + ESTRUCTURA + MULTI MARCO"
 
-    await update.message.reply_text(texto_final)
+        await update.message.reply_text(texto_final)
 
 def main():
     bot_thread = threading.Thread(target=iniciar_ping, daemon=True)
