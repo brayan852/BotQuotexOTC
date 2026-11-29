@@ -1,5 +1,6 @@
+python-telegram-bot==20.6
+twelvedata
 pandas
 numpy
 ta
-python-telegram-bot
-twelvedata
+python-dotenv
