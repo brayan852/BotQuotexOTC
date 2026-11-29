@@ -382,10 +382,7 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     await update.message.reply_text(texto_final)
 
-def main():
-    bot_thread = threading.Thread(target=iniciar_ping, daemon=True)
-    bot_thread.start()
-
+async def main():
     application = ApplicationBuilder().token(BOT_TOKEN).build()
 
     start_handler = CommandHandler("start", start)
@@ -402,7 +399,12 @@ def main():
     application.add_handler(resultados_handler)
     application.add_handler(senal_handler)
 
-    application.run_polling()
+    async with application:
+        await application.start()
+        await asyncio.gather(
+            application.updater.start_polling(),
+            asyncio.to_thread(iniciar_ping)
+        )
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())
