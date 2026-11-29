@@ -1,7 +1,7 @@
 import os
 import threading
 import asyncio
-from datetime import datetime
+from datetime import datetime, timedelta
 from http.server import HTTPServer, BaseHTTPRequestHandler
 import pandas as pd
 import numpy as np
@@ -220,20 +220,22 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
     while True:
         seg_faltantes = segundos_faltantes_vela_m15()
         if seg_faltantes <= 20:
+            hora_entrada = datetime.now()
+            hora_vencimiento = hora_entrada + timedelta(minutes=15)
             break
         if tiempo_transcurrido >= maximo_tiempo_espera:
+            hora_entrada = datetime.now()
+            hora_vencimiento = hora_entrada + timedelta(minutes=15)
             break
         await asyncio.sleep(1)
         tiempo_transcurrido += 1
 
-    # ✅ INICIALIZAMOS EN CERO PARA COMPARAR TODOS LOS PARES
     mejor_simbolo = "EUR/USD"
     mejor_puntaje = 0
     mejor_tipo = "🟢 CALL"
     coincidencias_estrategias = 0
     marcos = ["15min", "30min", "1h"]
 
-    # ✅ BUCLE PRINCIPAL: RECORRE UNO POR UNO TODOS LOS PARES
     for simbolo in simbolos_todos:
         df_m15 = obtener_velas(simbolo, "15min")
         if df_m15 is None:
@@ -306,14 +308,12 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if cuerpo > mecha_sup and cuerpo > mecha_inf:
             puntaje += 5
 
-        # ✅ COMPARAMOS: SI ESTE PAR TIENE MÁS PUNTOS, SE CONVIERTE EN EL MEJOR
         if puntaje > mejor_puntaje:
             mejor_puntaje = puntaje
             mejor_simbolo = simbolo
             mejor_tipo = "🟢 CALL" if resultado_candidato == "COMPRA" else "🔴 PUT"
             coincidencias_estrategias = conteo_coincidencias
 
-    # ✅ NIVELES DE CONFIANZA
     if mejor_puntaje >= 90:
         nivel = "🔴 CONFLUENCIA MÁXIMA ✅ SÍ ENTRA"
     elif mejor_puntaje >= 80:
@@ -330,6 +330,9 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
 ⏱️ CADUCIDAD: M15
 📈 PUNTUACIÓN: {mejor_puntaje}/100
 {nivel}
+
+🕒 HORA DE ENTRADA: {hora_entrada.strftime("%H:%M")}
+🕕 HORA DE VENCIMIENTO: {hora_vencimiento.strftime("%H:%M")}
 
 ✅ ESTRATEGIAS COINCIDENTES: {coincidencias_estrategias}/8
 ✅ FILTRO ANTI‑TRAMPA ACTIVADO
