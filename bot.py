@@ -20,10 +20,13 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b"Bot activo!")
 
-def iniciar_servidor_ping():
-    puerto = int(os.getenv("PORT", 8080))
-    servidor = HTTPServer(("0.0.0.0", puerto), Handler)
-    servidor.serve_forever()
+def iniciar_ping():
+    try:
+        puerto = int(os.getenv("PORT", 8080))
+        servidor = HTTPServer(("0.0.0.0", puerto), Handler)
+        servidor.serve_forever()
+    except:
+        pass
 
 # ==============================================
 # 🔑 VARIABLES SECRETAS
@@ -420,8 +423,4 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
 ✅ ESTRATEGIAS COINCIDENTES: {coincidencias_estrategias}/8
 ✅ FILTROS APROBADOS: {filtros_aprobados}/20
 ✅ SERVIDOR PING ACTIVO
-✅ ANALIZÓ: TODOS LOS PARES + 8 Estrategias + Tendencia + Estructura + Liquidez + Multi Temporalidad
-
-⏭️ ABRE AHORA MISMO
-"""
-   
+✅ ANALIZÓ: TODOS LOS PARES + 8 Estrategias + Tendencia + Estructura + Liquidez + Multi
