@@ -409,7 +409,7 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
     else:
         nivel = "🔵 CONFLUENCIA BAJA ❌ MEJOR ESPERAR"
 
-    texto_final = "🔥 ANÁLISIS COMPLETADO\n\n"
+       texto_final = "🔥 ANÁLISIS COMPLETADO\n\n"
     texto_final += f"📊 PAR: {mejor_simbolo}\n"
     texto_final += f"{mejor_tipo}\n"
     texto_final += "⏱️ CADUCIDAD: M15\n"
@@ -420,4 +420,23 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
     texto_final += f"✅ ESTRATEGIAS COINCIDENTES: {coincidencias_estrategias}/8\n"
     texto_final += f"✅ FILTROS APROBADOS: {filtros_aprobados}/20\n"
     texto_final += "✅ SERVIDOR PING ACTIVO\n"
-    texto_final += "✅ ANALIZÓ: TODOS LOS PARES + 8
+    texto_final += "✅ ANALIZÓ: TODOS LOS PARES + 8 ESTRATEGIAS + TENDENCIA + ESTRUCTURA + MULTI MARCO"
+
+    await update.message.reply_text(texto_final)
+
+def main():
+    bot_thread = threading.Thread(target=iniciar_ping, daemon=True)
+    bot_thread.start()
+
+    application = ApplicationBuilder().token(BOT_TOKEN).build()
+
+    start_handler = CommandHandler("start", start)
+    senal_handler = CommandHandler("senal", senal)
+
+    application.add_handler(start_handler)
+    application.add_handler(senal_handler)
+
+    application.run_polling()
+
+if __name__ == "__main__":
+    main()
