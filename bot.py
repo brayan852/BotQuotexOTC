@@ -419,7 +419,7 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
     texto_final += "✅ SERVIDOR PING ACTIVO\n"
     texto_final += "✅ ANALIZÓ: TODOS LOS PARES + 8 ESTRATEGIAS + TENDENCIA + ESTRUCTURA + MULTI MARCO"
 
-        await update.message.reply_text(texto_final)
+    await update.message.reply_text(texto_final)
 
 def main():
     bot_thread = threading.Thread(target=iniciar_ping, daemon=True)
