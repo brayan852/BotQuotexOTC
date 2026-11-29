@@ -1,3 +1,13 @@
+# ============================================================
+# BOT DE SENALES - QUOTEX OTC (ANALISIS M15)
+# Mantiene compatibilidad con las variables antiguas y nuevas
+# de Render. Usa Twelve Data como fuente de velas.
+#
+# IMPORTANTE: Twelve Data entrega datos Forex convencionales;
+# no garantiza que sus precios coincidan con el feed OTC de Quotex.
+# El bot analiza esos datos como referencia, no ejecuta operaciones.
+# ============================================================
+
 import os
 import time
 import math
@@ -882,6 +892,12 @@ def main():
     logger.info("Zona horaria: %s", TZ)
     logger.info("Pares configurados: %s", len(PARES))
 
+    # Python 3.14 ya no crea automaticamente un event loop
+    # para el hilo principal. python-telegram-bot run_polling()
+    # necesita que exista uno antes de arrancar.
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+
     application = (
         ApplicationBuilder()
         .token(BOT_TOKEN)
@@ -896,6 +912,7 @@ def main():
     application.run_polling(
         drop_pending_updates=True,
         allowed_updates=Update.ALL_TYPES,
+        close_loop=True,
     )
 
 
