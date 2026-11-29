@@ -409,18 +409,15 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
     else:
         nivel = "🔵 CONFLUENCIA BAJA ❌ MEJOR ESPERAR"
 
-    texto_final = f"""🔥 ANÁLISIS COMPLETADO
-
-📊 PAR: {mejor_simbolo}
-{mejor_tipo}
-⏱️ CADUCIDAD: M15
-📈 PUNTUACIÓN: {mejor_puntaje}/100
-{nivel}
-
-🕒 HORA DE ENTRADA: {hora_entrada.strftime("%H:%M")}
-🕕 HORA DE VENCIMIENTO: {hora_vencimiento.strftime("%H:%M")}
-
-✅ ESTRATEGIAS COINCIDENTES: {coincidencias_estrategias}/8
-✅ FILTROS APROBADOS: {filtros_aprobados}/20
-✅ SERVIDOR PING ACTIVO
-✅ ANALIZÓ: TODOS LOS PARES + 8 Estrategias + Tendencia + Estructura + Liquidez + Multi
+    texto_final = "🔥 ANÁLISIS COMPLETADO\n\n"
+    texto_final += f"📊 PAR: {mejor_simbolo}\n"
+    texto_final += f"{mejor_tipo}\n"
+    texto_final += "⏱️ CADUCIDAD: M15\n"
+    texto_final += f"📈 PUNTUACIÓN: {mejor_puntaje}/100\n"
+    texto_final += f"{nivel}\n\n"
+    texto_final += f"🕒 HORA DE ENTRADA: {hora_entrada.strftime('%H:%M')}\n"
+    texto_final += f"🕕 HORA DE VENCIMIENTO: {hora_vencimiento.strftime('%H:%M')}\n\n"
+    texto_final += f"✅ ESTRATEGIAS COINCIDENTES: {coincidencias_estrategias}/8\n"
+    texto_final += f"✅ FILTROS APROBADOS: {filtros_aprobados}/20\n"
+    texto_final += "✅ SERVIDOR PING ACTIVO\n"
+    texto_final += "✅ ANALIZÓ: TODOS LOS PARES + 8
