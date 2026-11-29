@@ -174,6 +174,41 @@ lista_estrategias = [
 ]
 
 # ==============================================
+# 🎯 ESTRATEGIA LIBRE: Si ninguna de las 8 funciona
+# ==============================================
+def estrategia_libre(df):
+    u = df.iloc[-1]
+    puntaje_compra = 0
+    puntaje_venta = 0
+
+    if u["ema9"] > u["ema21"]:
+        puntaje_compra += 10
+    else:
+        puntaje_venta += 10
+
+    if u["ema21"] > u["ema50"]:
+        puntaje_compra += 10
+    else:
+        puntaje_venta += 10
+
+    if u["macd"] > u["macd_signal"]:
+        puntaje_compra += 10
+    else:
+        puntaje_venta += 10
+
+    if u["rsi"] > 50:
+        puntaje_compra += 10
+    else:
+        puntaje_venta += 10
+
+    if u["adx"] > 20:
+        if puntaje_compra > puntaje_venta:
+            return "COMPRA"
+        else:
+            return "VENTA"
+    return None
+
+# ==============================================
 # 🛡️ 20 FILTROS DE PROTECCIÓN
 # ==============================================
 def aplicar_filtros(df, tipo):
@@ -262,9 +297,8 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
             hora_vencimiento = hora_entrada + timedelta(minutes=15)
             break
         await asyncio.sleep(1)
-        tiempo_transcurrido += 1
 
-    mejor_simbolo = "EUR/USD"
+    mejor_simbolo = ""
     mejor_puntaje = 0
     mejor_tipo = "🟢 CALL"
     coincidencias_estrategias = 0
@@ -281,11 +315,18 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
         conteo_coincidencias = 0
         resultados_encontrados = []
 
+        # Primero prueba las 8 estrategias
         for est in lista_estrategias:
             res = est(df_m15)
             if res is not None:
                 conteo_coincidencias += 1
                 resultados_encontrados.append(res)
+
+        # Si no encontró nada con las 8, usa la estrategia libre
+        if len(resultados_encontrados) == 0:
+            res_libre = estrategia_libre(df_m15)
+            if res_libre is not None:
+                resultados_encontrados.append(res_libre)
 
         if len(resultados_encontrados) == 0:
             continue
@@ -348,6 +389,7 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if cuerpo > mecha_sup and cuerpo > mecha_inf:
             puntaje += 5
 
+        # ✅ Si este par tiene mayor puntuación, lo guarda
         if puntaje > mejor_puntaje:
             mejor_puntaje = puntaje
             mejor_simbolo = simbolo
@@ -375,32 +417,4 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
 🕒 HORA DE ENTRADA: {hora_entrada.strftime("%H:%M")}
 🕕 HORA DE VENCIMIENTO: {hora_vencimiento.strftime("%H:%M")}
 
-✅ ESTRATEGIAS COINCIDENTES: {coincidencias_estrategias}/8
-✅ FILTROS APROBADOS: {filtros_aprobados}/20
-✅ SERVIDOR PING ACTIVO
-✅ ANALIZÓ: TODOS LOS PARES + 8 Estrategias + Tendencia + Estructura + Liquidez + Multi Temporalidad
-
-⏭️ ABRE AHORA MISMO
-"""
-    await mensaje.edit_text(texto_final)
-
-# ==============================================
-# 🚀 MAIN
-# ==============================================
-async def main():
-    hilo_ping = threading.Thread(target=iniciar_servidor_ping, daemon=True)
-    hilo_ping.start()
-
-    app = ApplicationBuilder().token(BOT_TOKEN).build()
-    app.add_handler(CommandHandler("start", start))
-    app.add_handler(CommandHandler("senal", senal))
-
-    await app.initialize()
-    await app.start()
-    await app.updater.start_polling()
-
-    while True:
-        await asyncio.sleep(1)
-
-if __name__ == "__main__":
-    asyncio.run(main())
+✅ ESTRATEGIAS COINCIDENTES:
