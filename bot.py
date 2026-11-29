@@ -9,23 +9,21 @@ import ta
 from telegram import Update
 from telegram.ext import ApplicationBuilder, ContextTypes, CommandHandler
 from twelvedata import TDClient
+from collections import Counter
 
 # ==============================================
-# ✅ SERVIDOR PING CONSTANTE PARA QUE NO SE CAIGA
+# ✅ SERVIDOR PING PARA QUE RENDER NO SE CAIGA
 # ==============================================
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
         self.end_headers()
-        self.wfile.write(b"Bot activo! Ping activo")
+        self.wfile.write(b"Bot activo!")
 
 def iniciar_servidor_ping():
     puerto = int(os.getenv("PORT", 8080))
     servidor = HTTPServer(("0.0.0.0", puerto), Handler)
     servidor.serve_forever()
-
-hilo_ping = threading.Thread(target=iniciar_servidor_ping, daemon=True)
-hilo_ping.start()
 
 # ==============================================
 # 🔑 VARIABLES SECRETAS
@@ -34,10 +32,7 @@ BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN")
 TD_API_KEY = os.environ.get("TWELVEDATA_API_KEY")
 td = TDClient(apikey=TD_API_KEY)
 
-# ==============================================
-# 💱 TODOS LOS PARES DE DIVISAS
-# ==============================================
-simbolos_todos = [
+todos_los_pares = [
     "EUR/USD", "GBP/USD", "USD/JPY", "AUD/USD", "USD/CAD",
     "NZD/USD", "EUR/GBP", "EUR/JPY", "GBP/JPY", "AUD/JPY",
     "AUD/CAD", "AUD/NZD", "CAD/JPY", "NZD/JPY", "EUR/AUD",
@@ -45,7 +40,7 @@ simbolos_todos = [
 ]
 
 # ==============================================
-# 📥 FUNCIÓN PARA DESCARGAR VELAS
+# 📥 DESCARGAR VELAS
 # ==============================================
 def obtener_velas(simbolo, intervalo):
     try:
@@ -89,27 +84,19 @@ def calcular_indicadores(df):
     return df
 
 # ==============================================
-# 🎯 8 ESTRATEGIAS
+# 🎯 8 ESTRATEGIAS PROFESIONALES
 # ==============================================
-def estrategia_1(df):
+def estrategia1_ema_macd_rsi(df):
     u = df.iloc[-1]
-    if (u["ema9"] > u["ema21"] and
-        u["ema21"] > u["ema50"] and
-        u["close"] > u["ema200"] and
-        u["macd"] > u["macd_signal"] and
-        50 <= u["rsi"] <= 70 and
-        u["adx"] > 20):
+    if (u["ema9"] > u["ema21"] and u["ema21"] > u["ema50"] and u["close"] > u["ema200"] and
+        u["macd"] > u["macd_signal"] and 50 <= u["rsi"] <= 70 and u["adx"] > 20):
         return "COMPRA"
-    if (u["ema9"] < u["ema21"] and
-        u["ema21"] < u["ema50"] and
-        u["close"] < u["ema200"] and
-        u["macd"] < u["macd_signal"] and
-        30 <= u["rsi"] <= 50 and
-        u["adx"] > 20):
+    if (u["ema9"] < u["ema21"] and u["ema21"] < u["ema50"] and u["close"] < u["ema200"] and
+        u["macd"] < u["macd_signal"] and 30 <= u["rsi"] <= 50 and u["adx"] > 20):
         return "VENTA"
     return None
 
-def estrategia_2(df):
+def estrategia2_smc(df):
     u = df.iloc[-1]
     u1 = df.iloc[-2]
     u2 = df.iloc[-3]
@@ -119,31 +106,25 @@ def estrategia_2(df):
         return "VENTA"
     return None
 
-def estrategia_3(df):
+def estrategia3_bollinger_reversion(df):
     u = df.iloc[-1]
-    if (u["close"] <= u["bb_inf"] and
-        u["rsi"] < 30 and
-        u["stoch_k"] < 25 and
-        u["stoch_k"] > u["stoch_d"]):
+    if (u["close"] <= u["bb_inf"] and u["rsi"] < 30 and u["stoch_k"] < 25 and u["stoch_k"] > u["stoch_d"]):
         return "COMPRA"
-    if (u["close"] >= u["bb_sup"] and
-        u["rsi"] > 70 and
-        u["stoch_k"] > 75 and
-        u["stoch_k"] < u["stoch_d"]):
+    if (u["close"] >= u["bb_sup"] and u["rsi"] > 70 and u["stoch_k"] > 75 and u["stoch_k"] < u["stoch_d"]):
         return "VENTA"
     return None
 
-def estrategia_4(df):
+def estrategia4_breakout_retest(df):
     u = df.iloc[-1]
-    max_anteriores = df["high"].iloc[-20:-1].max()
-    min_anteriores = df["low"].iloc[-20:-1].min()
-    if u["close"] > max_anteriores and u["adx"] > 22:
+    max_20 = df["high"].iloc[-20:-1].max()
+    min_20 = df["low"].iloc[-20:-1].min()
+    if u["close"] > max_20 and u["adx"] > 22:
         return "COMPRA"
-    if u["close"] < min_anteriores and u["adx"] > 22:
+    if u["close"] < min_20 and u["adx"] > 22:
         return "VENTA"
     return None
 
-def estrategia_5(df):
+def estrategia5_divergencia_rsi_macd(df):
     u = df.iloc[-1]
     u3 = df.iloc[-4]
     if u["low"] < u3["low"] and u["rsi"] > u3["rsi"] and u["macd"] > u["macd_signal"]:
@@ -152,7 +133,7 @@ def estrategia_5(df):
         return "VENTA"
     return None
 
-def estrategia_6(df):
+def estrategia6_ichimoku_supertrend(df):
     u = df.iloc[-1]
     tenkan = (df["high"].iloc[-9:-1].max() + df["low"].iloc[-9:-1].min()) / 2
     kijun = (df["high"].iloc[-26:-1].max() + df["low"].iloc[-26:-1].min()) / 2
@@ -162,7 +143,7 @@ def estrategia_6(df):
         return "VENTA"
     return None
 
-def estrategia_7(df):
+def estrategia7_fibonacci_ob(df):
     u = df.iloc[-1]
     max_reciente = df["high"].iloc[-20:-1].max()
     min_reciente = df["low"].iloc[-20:-1].min()
@@ -173,7 +154,7 @@ def estrategia_7(df):
         return "VENTA"
     return None
 
-def estrategia_8(df):
+def estrategia8_hibrida(df):
     u = df.iloc[-1]
     if u["ema9"] > u["ema21"] and u["rsi"] > 50 and u["macd"] > u["macd_signal"] and u["adx"] > 22:
         return "COMPRA"
@@ -181,22 +162,75 @@ def estrategia_8(df):
         return "VENTA"
     return None
 
-lista_estrategias = [estrategia_1, estrategia_2, estrategia_3, estrategia_4,
-                    estrategia_5, estrategia_6, estrategia_7, estrategia_8]
+lista_estrategias = [
+    estrategia1_ema_macd_rsi,
+    estrategia2_smc,
+    estrategia3_bollinger_reversion,
+    estrategia4_breakout_retest,
+    estrategia5_divergencia_rsi_macd,
+    estrategia6_ichimoku_supertrend,
+    estrategia7_fibonacci_ob,
+    estrategia8_hibrida
+]
 
 # ==============================================
-# 🛡️ FILTRO ANTI‑TRAMPA
+# 🛡️ 20 FILTROS DE PROTECCIÓN
 # ==============================================
-def filtro_antitrampa(df, tipo):
+def aplicar_filtros(df, tipo):
     u = df.iloc[-1]
-    if tipo == "COMPRA" and u["rsi"] > 78:
-        return False
-    if tipo == "VENTA" and u["rsi"] < 22:
-        return False
-    return True
+    aprobados = 0
+    total_filtros = 20
+
+    if not pd.isna(u["close"]):
+        aprobados += 1
+    if u["adx"] > 15:
+        aprobados += 1
+    if tipo == "COMPRA" and u["ema21"] > u["ema50"]:
+        aprobados += 1
+    if tipo == "VENTA" and u["ema21"] < u["ema50"]:
+        aprobados += 1
+    if u["atr"] > 0.0003:
+        aprobados += 1
+    if tipo == "COMPRA" and u["macd"] > u["macd_signal"]:
+        aprobados += 1
+    if tipo == "VENTA" and u["macd"] < u["macd_signal"]:
+        aprobados += 1
+    if tipo == "COMPRA" and u["rsi"] < 78:
+        aprobados += 1
+    if tipo == "VENTA" and u["rsi"] > 22:
+        aprobados += 1
+    cuerpo = abs(u["close"] - u["open"])
+    mecha_sup = u["high"] - max(u["open"], u["close"])
+    mecha_inf = min(u["open"], u["close"]) - u["low"]
+    if cuerpo > mecha_sup or cuerpo > mecha_inf:
+        aprobados += 1
+    if u["adx"] < 50:
+        aprobados += 1
+    if tipo == "COMPRA" and u["close"] > u["ema50"]:
+        aprobados += 1
+    if tipo == "VENTA" and u["close"] < u["ema50"]:
+        aprobados += 1
+    if not pd.isna(u["stoch_k"]):
+        aprobados += 1
+    if u["cci"] > -100 and u["cci"] < 100:
+        aprobados += 1
+    if u["williams_r"] > -90 and u["williams_r"] < -10:
+        aprobados += 1
+    if u["atr"] < 0.003:
+        aprobados += 1
+    if u["adx"] > 20:
+        aprobados += 1
+    if tipo == "COMPRA" and u["close"] > df.iloc[-2]["close"]:
+        aprobados += 1
+    if tipo == "VENTA" and u["close"] < df.iloc[-2]["close"]:
+        aprobados += 1
+    if u["rsi"] > 20 and u["rsi"] < 80:
+        aprobados += 1
+
+    return aprobados, total_filtros
 
 # ==============================================
-# ⏱️ CALCULAR SEGUNDOS FALTANTES PARA LA VELA M15
+# ⏱️ CALCULAR SEGUNDOS FALTANTES PARA VELA M15
 # ==============================================
 def segundos_faltantes_vela_m15():
     ahora = datetime.now()
@@ -234,9 +268,10 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
     mejor_puntaje = 0
     mejor_tipo = "🟢 CALL"
     coincidencias_estrategias = 0
+    filtros_aprobados = 0
     marcos = ["15min", "30min", "1h"]
 
-    for simbolo in simbolos_todos:
+    for simbolo in todos_los_pares:
         df_m15 = obtener_velas(simbolo, "15min")
         if df_m15 is None:
             continue
@@ -244,19 +279,24 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
         u = df_m15.iloc[-1]
 
         conteo_coincidencias = 0
-        resultado_candidato = None
+        resultados_encontrados = []
+
         for est in lista_estrategias:
             res = est(df_m15)
             if res is not None:
                 conteo_coincidencias += 1
-                resultado_candidato = res
+                resultados_encontrados.append(res)
 
-        if resultado_candidato is None:
+        if len(resultados_encontrados) == 0:
             continue
-        if not filtro_antitrampa(df_m15, resultado_candidato):
-            continue
+
+        conteo = Counter(resultados_encontrados)
+        resultado_candidato = conteo.most_common(1)[0][0]
+
+        filt_ok, filt_total = aplicar_filtros(df_m15, resultado_candidato)
 
         puntaje = 0
+
         if resultado_candidato == "COMPRA" and u["ema9"] > u["ema21"] and u["ema21"] > u["ema50"]:
             puntaje += 15
         if resultado_candidato == "VENTA" and u["ema9"] < u["ema21"] and u["ema21"] < u["ema50"]:
@@ -270,9 +310,9 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
             puntaje += 15
 
         u1 = df_m15.iloc[-2]
-        if resultado_candidato == "COMPRA" and u["close"] > u1["close"] and u["low"] < u1["low"]:
+        if resultado_candidato == "COMPRA" and u["low"] < u1["low"] and u["close"] > u1["close"]:
             puntaje += 15
-        if resultado_candidato == "VENTA" and u["close"] < u1["close"] and u["high"] > u1["high"]:
+        if resultado_candidato == "VENTA" and u["high"] > u1["high"] and u["close"] < u1["close"]:
             puntaje += 15
 
         if resultado_candidato == "COMPRA" and u["close"] > u["open"]:
@@ -313,6 +353,7 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
             mejor_simbolo = simbolo
             mejor_tipo = "🟢 CALL" if resultado_candidato == "COMPRA" else "🔴 PUT"
             coincidencias_estrategias = conteo_coincidencias
+            filtros_aprobados = filt_ok
 
     if mejor_puntaje >= 90:
         nivel = "🔴 CONFLUENCIA MÁXIMA ✅ SÍ ENTRA"
@@ -335,7 +376,7 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
 🕕 HORA DE VENCIMIENTO: {hora_vencimiento.strftime("%H:%M")}
 
 ✅ ESTRATEGIAS COINCIDENTES: {coincidencias_estrategias}/8
-✅ FILTRO ANTI‑TRAMPA ACTIVADO
+✅ FILTROS APROBADOS: {filtros_aprobados}/20
 ✅ SERVIDOR PING ACTIVO
 ✅ ANALIZÓ: TODOS LOS PARES + 8 Estrategias + Tendencia + Estructura + Liquidez + Multi Temporalidad
 
@@ -344,13 +385,22 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await mensaje.edit_text(texto_final)
 
 # ==============================================
-# 🚀 EJECUTAR EL BOT
+# 🚀 MAIN
 # ==============================================
-def main():
+async def main():
+    hilo_ping = threading.Thread(target=iniciar_servidor_ping, daemon=True)
+    hilo_ping.start()
+
     app = ApplicationBuilder().token(BOT_TOKEN).build()
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("senal", senal))
-    app.run_polling()
+
+    await app.initialize()
+    await app.start()
+    await app.updater.start_polling()
+
+    while True:
+        await asyncio.sleep(1)
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())
