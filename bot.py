@@ -1,528 +1,507 @@
+# ================================================================
+# BOT DE SENALES TELEGRAM - VERSION MEJORADA DE ESTRATEGIAS
+# Mantiene BOT_TOKEN, TWELVE_DATA_API_KEY, pares, comandos y ping.
+# ================================================================
 import os
 import asyncio
-from datetime import datetime, timedelta
+import time
+import threading
+from datetime import datetime
 from http.server import HTTPServer, BaseHTTPRequestHandler
+
 import pandas as pd
 import numpy as np
-import ta
+from ta.trend import EMAIndicator, MACD, ADXIndicator
+from ta.momentum import RSIIndicator, StochasticOscillator, WilliamsRIndicator
+from ta.volatility import BollingerBands, AverageTrueRange
+from ta.volume import VolumeWeightedAveragePrice
 from telegram import Update
 from telegram.ext import ApplicationBuilder, ContextTypes, CommandHandler
 from twelvedata import TDClient
 
-# ==============================================
-# 🔑 VARIABLES SECRETAS
-# ==============================================
+# ---------------- CONFIGURACION ORIGINAL ----------------
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
 TWELVE_DATA_API_KEY = os.environ.get("TWELVE_DATA_API_KEY")
 td = TDClient(apikey=TWELVE_DATA_API_KEY)
 
-# ==============================================
-# 📋 LISTA DE PARES — EUR/USD AL FINAL
-# ==============================================
-todos_los_pares = [
-    "GBP/USD", "USD/JPY", "AUD/USD", "USD/CAD",
-    "NZD/USD", "EUR/GBP", "EUR/JPY", "GBP/JPY", "AUD/JPY",
-    "AUD/CAD", "AUD/NZD", "CAD/JPY", "NZD/JPY", "EUR/AUD",
-    "EUR/CHF", "GBP/CHF", "USD/CHF", "EUR/USD"
+pares = [
+    "GBP/USD", "USD/JPY", "AUD/USD", "USD/CAD", "NZD/USD",
+    "EUR/GBP", "EUR/JPY", "GBP/JPY", "AUD/JPY", "AUD/CAD",
+    "AUD/NZD", "CAD/JPY", "NZD/JPY", "EUR/AUD", "EUR/CHF",
+    "GBP/CHF", "USD/CHF", "EUR/USD"
 ]
+historial_seÃ±ales = []
 
-# ==============================================
-# 📁 HISTORIAL PARA GRUPO 15 Y GRUPO 19
-# ==============================================
-historial_señales = []
-
-# ==============================================
-# ✅ SERVIDOR PING PARA QUE RENDER NO SE DUERMA
-# ==============================================
+# ---------------- PING / SERVIDOR ----------------
 class PingHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
-        self.send_header("Content-type", "text/plain")
         self.end_headers()
-        self.wfile.write(b"Bot activo!")
+        self.wfile.write(b"Bot activo")
+    def log_message(self, format, *args):
+        pass
 
 def iniciar_ping():
-    puerto = int(os.getenv("PORT", 8080))
-    servidor = HTTPServer(("0.0.0.0", puerto), PingHandler)
-    servidor.serve_forever()
+    port = int(os.environ.get("PORT", 8080))
+    server = HTTPServer(("0.0.0.0", port), PingHandler)
+    server.serve_forever()
 
-# ==============================================
-# 📥 DESCARGAR VELAS DESDE TWELVE DATA
-# ==============================================
-def obtener_velas(simbolo, intervalo):
+# ---------------- CACHE PARA LIMITAR CONSULTAS API ----------------
+CACHE = {}
+CACHE_LOCK = threading.Lock()
+M5_TTL = int(os.environ.get("M5_REFRESH_SECONDS", "25"))
+HTF_TTL = int(os.environ.get("HTF_REFRESH_SECONDS", "180"))
+
+
+def obtener_velas(par, intervalo="5min", outputsize=300):
+    """Obtiene velas de Twelve Data; devuelve datos ordenados y limpios."""
     try:
-        df = td.time_series(
-            symbol=simbolo,
-            interval=intervalo,
-            outputsize=100,
+        raw = td.time_series(
+            symbol=par, interval=interval, outputsize=outputsize,
             timezone="America/Santo_Domingo"
         ).as_pandas()
-        df = df.sort_index()
+        if raw is None or raw.empty:
+            return None
+        df = raw.copy()
+        df.columns = [str(c).lower() for c in df.columns]
+        columnas = ["open", "high", "low", "close"]
+        if not all(c in df.columns for c in columnas):
+            return None
+        for c in columnas + (["volume"] if "volume" in df.columns else []):
+            df[c] = pd.to_numeric(df[c], errors="coerce")
+        df = df.dropna(subset=columnas).sort_index()
+        if len(df) < 60:
+            return None
         return df
-    except Exception:
+    except Exception as e:
+        print(f"Error velas {par} {intervalo}: {e}")
         return None
 
-# ==============================================
-# 📊 CALCULAR TODOS LOS INDICADORES TÉCNICOS
-# ==============================================
-def calcular_indicadores(df):
-    df["ema9"] = ta.trend.ema_indicator(df["close"], window=9)
-    df["ema21"] = ta.trend.ema_indicator(df["close"], window=21)
-    df["ema50"] = ta.trend.ema_indicator(df["close"], window=50)
-    df["ema200"] = ta.trend.ema_indicator(df["close"], window=200)
 
-    macd = ta.trend.MACD(df["close"])
-    df["macd"] = macd.macd()
-    df["macd_signal"] = macd.macd_signal()
-    df["macd_hist"] = macd.macd_diff()
-
-    df["rsi"] = ta.momentum.rsi(df["close"], window=14)
-    adx = ta.trend.ADXIndicator(df["high"], df["low"], df["close"], window=14)
-    df["adx"] = adx.adx()
-    df["plus_di"] = adx.adx_pos()
-    df["minus_di"] = adx.adx_neg()
-
-    bollinger = ta.volatility.BollingerBands(df["close"], window=20)
-    df["bb_sup"] = bollinger.bollinger_hband()
-    df["bb_med"] = bollinger.bollinger_mavg()
-    df["bb_inf"] = bollinger.bollinger_lband()
-
-    stoch = ta.momentum.StochasticOscillator(df["high"], df["low"], df["close"], window=14, smooth_window=3)
-    df["stoch_k"] = stoch.stoch()
-    df["stoch_d"] = stoch.stoch_signal()
-
-    df["atr"] = ta.volatility.average_true_range(df["high"], df["low"], df["close"], window=14)
-    df["cci"] = ta.trend.cci(df["high"], df["low"], df["close"], window=20)
-    df["williams_r"] = ta.momentum.williams_r(df["high"], df["low"], df["close"], lbp=14)
-
-    df["sma20"] = ta.trend.sma_indicator(df["close"], window=20)
-    df["sma50"] = ta.trend.sma_indicator(df["close"], window=50)
-
+def get_cached_candles(par, intervalo, ttl):
+    key = (par, intervalo)
+    now = time.time()
+    with CACHE_LOCK:
+        item = CACHE.get(key)
+        if item and now - item["time"] < ttl:
+            return item["data"]
+    df = obtener_velas(par, intervalo, 300)
+    if df is not None:
+        with CACHE_LOCK:
+            CACHE[key] = {"time": time.time(), "data": df}
+    elif item:
+        # En caso de fallo de API, conserva el ultimo dato valido en cache.
+        return item["data"]
     return df
 
-# ==============================================
-# 🔎 ESTRATEGIAS LIBRES ADAPTABLES
-# ==============================================
-def buscar_estrategia_libre(df):
-    u = df.iloc[-1]
-    u1 = df.iloc[-2]
-    u2 = df.iloc[-3]
 
-    estrategias_libres = [
-        {"nombre": "Rebote desde banda inferior de Bollinger",
-         "condicion_compra": u["close"] <= u["bb_inf"] and u["rsi"] < 35,
-         "condicion_venta": u["close"] >= u["bb_sup"] and u["rsi"] > 65},
+# ---------------- INDICADORES TECNICOS ----------------
+def calcular_indicadores(df):
+    if df is None or len(df) < 60:
+        return None
+    d = df.copy()
+    close, high, low = d["close"], d["high"], d["low"]
+    d["ema9"] = EMAIndicator(close, 9).ema_indicator()
+    d["ema21"] = EMAIndicator(close, 21).ema_indicator()
+    d["ema50"] = EMAIndicator(close, 50).ema_indicator()
+    d["ema200"] = EMAIndicator(close, 200).ema_indicator() if len(d) >= 210 else np.nan
+    macd = MACD(close)
+    d["macd"] = macd.macd()
+    d["macd_signal"] = macd.macd_signal()
+    d["macd_hist"] = macd.macd_diff()
+    d["rsi"] = RSIIndicator(close, 14).rsi()
+    adx = ADXIndicator(high, low, close, 14)
+    d["adx"] = adx.adx()
+    d["plus_di"] = adx.adx_pos()
+    d["minus_di"] = adx.adx_neg()
+    bb = BollingerBands(close, 20, 2)
+    d["bb_high"] = bb.bollinger_hband()
+    d["bb_low"] = bb.bollinger_lband()
+    d["bb_mid"] = bb.bollinger_mavg()
+    stoch = StochasticOscillator(high, low, close, 14, 3)
+    d["stoch_k"] = stoch.stoch()
+    d["stoch_d"] = stoch.stoch_signal()
+    d["atr"] = AverageTrueRange(high, low, close, 14).average_true_range()
+    d["cci"] = d["close"]
+    from ta.trend import CCIIndicator
+    d["cci"] = CCIIndicator(high, low, close, 20).cci()
+    d["williams"] = WilliamsRIndicator(high, low, 14).williams_r()
+    d["sma20"] = close.rolling(20).mean()
+    d["sma50"] = close.rolling(50).mean()
+    # Supertrend calculado con bandas ATR y estado persistente.
+    atr = d["atr"]
+    hl2 = (high + low) / 2
+    basic_upper = hl2 + 3.0 * atr
+    basic_lower = hl2 - 3.0 * atr
+    final_upper = basic_upper.copy()
+    final_lower = basic_lower.copy()
+    for i in range(1, len(d)):
+        if pd.isna(atr.iloc[i]) or pd.isna(atr.iloc[i-1]):
+            continue
+        final_upper.iloc[i] = min(basic_upper.iloc[i], final_upper.iloc[i-1]) if close.iloc[i-1] > final_upper.iloc[i-1] else basic_upper.iloc[i]
+        final_lower.iloc[i] = max(basic_lower.iloc[i], final_lower.iloc[i-1]) if close.iloc[i-1] < final_lower.iloc[i-1] else basic_lower.iloc[i]
+    direction = pd.Series(1, index=d.index, dtype=float)
+    for i in range(1, len(d)):
+        if close.iloc[i] > final_upper.iloc[i-1]:
+            direction.iloc[i] = 1
+        elif close.iloc[i] < final_lower.iloc[i-1]:
+            direction.iloc[i] = -1
+        else:
+            direction.iloc[i] = direction.iloc[i-1]
+    d["supertrend_dir"] = direction
+    d["supertrend_line"] = np.where(direction > 0, final_lower, final_upper)
+    return d
 
-        {"nombre": "Cruce de EMA9 sobre EMA21",
-         "condicion_compra": u["ema9"] > u["ema21"] and u1["ema9"] < u1["ema21"],
-         "condicion_venta": u["ema9"] < u["ema21"] and u1["ema9"] > u1["ema21"]},
-
-        {"nombre": "Divergencia RSI",
-         "condicion_compra": u["low"] < u2["low"] and u["rsi"] > u2["rsi"],
-         "condicion_venta": u["high"] > u2["high"] and u["rsi"] < u2["rsi"]},
-
-        {"nombre": "Stochastic sobreventa / sobrecompra",
-         "condicion_compra": u["stoch_k"] < 20 and u["stoch_d"] < 20,
-         "condicion_venta": u["stoch_k"] > 80 and u["stoch_d"] > 80},
-
-        {"nombre": "CCI extremo",
-         "condicion_compra": u["cci"] < -100,
-         "condicion_venta": u["cci"] > 100},
-
-        {"nombre": "MACD cruce de histograma",
-         "condicion_compra": u["macd_hist"] > 0 and u1["macd_hist"] < 0,
-         "condicion_venta": u["macd_hist"] < 0 and u1["macd_hist"] > 0},
-
-        {"nombre": "Alta volatilidad ATR",
-         "condicion_compra": u["atr"] > 0.0004 and u["close"] > u["bb_med"],
-         "condicion_venta": u["atr"] > 0.0004 and u["close"] < u["bb_med"]}
-    ]
-
-    mejor_estrategia = None
-    tipo_estrategia = None
-
-    for est in estrategias_libres:
-        if est["condicion_compra"]:
-            mejor_estrategia = est["nombre"]
-            tipo_estrategia = "COMPRA"
-        if est["condicion_venta"]:
-            mejor_estrategia = est["nombre"]
-            tipo_estrategia = "VENTA"
-
-    return mejor_estrategia, tipo_estrategia
-
-# ==============================================
-# 🧮 EVALUACIÓN DE LOS 20 GRUPOS + AFINADO EN VOLATILIDAD
-# ==============================================
-def evaluar_20_grupos(df):
-    u = df.iloc[-1]
-    u1 = df.iloc[-2]
-    u2 = df.iloc[-3]
-
-    puntos_compra = 0
-    puntos_venta = 0
-    lista_confirmaciones = []
-    lista_contradicciones = []
-
-    # Grupo 1 — Estructura EMA9, EMA21, EMA50, EMA200
-    if u["ema9"] > u["ema21"] and u["ema21"] > u["ema50"] and u["ema50"] > u["ema200"]:
-        puntos_compra += 2
-        lista_confirmaciones.append("✅ Grupo1: Estructura alcista completa EMA9>EMA21>EMA50>EMA200")
-    elif u["ema9"] > u["ema21"] and u["ema21"] > u["ema50"]:
-        puntos_compra += 1
-        lista_confirmaciones.append("✅ Grupo1: Estructura alcista EMA9>EMA21>EMA50")
-
-    if u["ema9"] < u["ema21"] and u["ema21"] < u["ema50"] and u["ema50"] < u["ema200"]:
-        puntos_venta += 2
-        lista_confirmaciones.append("✅ Grupo1: Estructura bajista completa EMA9<EMA21<EMA50<EMA200")
-    elif u["ema9"] < u["ema21"] and u["ema21"] < u["ema50"]:
-        puntos_venta += 1
-        lista_confirmaciones.append("✅ Grupo1: Estructura bajista EMA9<EMA21<EMA50")
-
-    # Grupo 2 — Acción del precio, cuerpo y mechas
-    cuerpo = abs(u["close"] - u["open"])
-    mecha_sup = u["high"] - max(u["open"], u["close"])
-    mecha_inf = min(u["open"], u["close"]) - u["low"]
-
-    if cuerpo > mecha_sup and cuerpo > mecha_inf:
-        puntos_compra += 1
-        puntos_venta += 1
-        lista_confirmaciones.append("✅ Grupo2: Vela impulsiva con cuerpo grande")
-
-    if mecha_inf > cuerpo * 2:
-        puntos_compra += 1
-        lista_confirmaciones.append("✅ Grupo2: Mecha inferior larga, soporte fuerte")
-
-    if mecha_sup > cuerpo * 2:
-        puntos_venta += 1
-        lista_confirmaciones.append("✅ Grupo2: Mecha superior larga, resistencia fuerte")
-
-    # Grupo 3 — ADX, +DI, -DI
-    if u["adx"] > 25 and u["plus_di"] > u["minus_di"]:
-        puntos_compra += 1
-        lista_confirmaciones.append("✅ Grupo3: ADX fuerte, +DI por encima de -DI alcista")
-    if u["adx"] > 25 and u["minus_di"] > u["plus_di"]:
-        puntos_venta += 1
-        lista_confirmaciones.append("✅ Grupo3: ADX fuerte, -DI por encima de +DI bajista")
-
-    # Grupo 4 — MACD + RSI
-    if u["macd"] > u["macd_signal"] and u["macd_hist"] > 0 and u["rsi"] > 50:
-        puntos_compra += 2
-        lista_confirmaciones.append("✅ Grupo4: MACD + histograma positivo + RSI alcista")
-    elif u["macd"] > u["macd_signal"] and u["rsi"] > 50:
-        puntos_compra += 1
-        lista_confirmaciones.append("✅ Grupo4: MACD cruce alcista + RSI por encima de 50")
-
-    if u["macd"] < u["macd_signal"] and u["macd_hist"] < 0 and u["rsi"] < 50:
-        puntos_venta += 2
-        lista_confirmaciones.append("✅ Grupo4: MACD + histograma negativo + RSI bajista")
-    elif u["macd"] < u["macd_signal"] and u["rsi"] < 50:
-        puntos_venta += 1
-        lista_confirmaciones.append("✅ Grupo4: MACD cruce bajista + RSI por debajo de 50")
-
-    # Grupo 5 — Volatilidad ATR + Bollinger AFINADO PARA M5
-    if u["atr"] > 0.0004:
-        puntos_compra += 2
-        puntos_venta += 2
-        lista_confirmaciones.append("✅ Grupo5: ATR confirma volatilidad ALTA ideal para M5")
-    elif u["atr"] > 0.0002:
-        puntos_compra += 1
-        puntos_venta += 1
-        lista_confirmaciones.append("✅ Grupo5: ATR confirma volatilidad moderada")
-
-    if u["close"] > u["bb_med"]:
-        puntos_compra += 1
-        lista_confirmaciones.append("✅ Grupo5: Precio por encima de la media de Bollinger")
-    if u["close"] < u["bb_med"]:
-        puntos_venta += 1
-        lista_confirmaciones.append("✅ Grupo5: Precio por debajo de la media de Bollinger")
-
-    # Grupo 6 — Soportes y resistencias
-    min_20 = df["low"].iloc[-20:-1].min()
-    max_20 = df["high"].iloc[-20:-1].max()
-
-    if u["close"] > max_20:
-        puntos_compra += 1
-        lista_confirmaciones.append("✅ Grupo6: Ruptura de resistencia de 20 velas")
-    if u["close"] < min_20:
-        puntos_venta += 1
-        lista_confirmaciones.append("✅ Grupo6: Ruptura de soporte de 20 velas")
-
-    # Grupo 7 — Barrido de liquidez
-    if u["low"] < u2["low"] and u["close"] > u1["close"]:
-        puntos_compra += 1
-        lista_confirmaciones.append("✅ Grupo7: Barrido de mínimos, recogida de liquidez bajista")
-    if u["high"] > u2["high"] and u["close"] < u1["close"]:
-        puntos_venta += 1
-        lista_confirmaciones.append("✅ Grupo7: Barrido de máximos, recogida de liquidez alcista")
-
-    # Grupo 8 — SMC Zona de descuento y prima
-    if u["ema9"] > u["ema21"] and u["close"] > u["ema50"]:
-        puntos_compra += 1
-        lista_confirmaciones.append("✅ Grupo8: Zona de descuento alcista SMC")
-    if u["ema9"] < u["ema21"] and u["close"] < u["ema50"]:
-        puntos_venta += 1
-        lista_confirmaciones.append("✅ Grupo8: Zona de prima bajista SMC")
-
-    # Grupo 9 — RSI, Williams R, CCI
-    if u["rsi"] < 30 and u["williams_r"] < -80 and u["cci"] < -100:
-        puntos_compra += 2
-        lista_confirmaciones.append("✅ Grupo9: RSI + Williams R + CCI en sobreventa")
-    elif u["rsi"] < 30:
-        puntos_compra += 1
-        lista_confirmaciones.append("✅ Grupo9: RSI en sobreventa")
-
-    if u["rsi"] > 70 and u["williams_r"] > -20 and u["cci"] > 100:
-        puntos_venta += 2
-        lista_confirmaciones.append("✅ Grupo9: RSI + Williams R + CCI en sobrecompra")
-    elif u["rsi"] > 70:
-        puntos_venta += 1
-        lista_confirmaciones.append("✅ Grupo9: RSI en sobrecompra")
-
-    # Grupo 10 — Pullback sobre EMA21
-    if u["close"] > u["ema21"] and u1["close"] < u1["ema21"]:
-        puntos_compra += 1
-        lista_confirmaciones.append("✅ Grupo10: Pullback rebotando sobre EMA21 alcista")
-    if u["close"] < u["ema21"] and u1["close"] > u1["ema21"]:
-        puntos_venta += 1
-        lista_confirmaciones.append("✅ Grupo10: Pullback rebotando sobre EMA21 bajista")
-
-    # Grupo 11 — Vela envolvente
-    if u["close"] > u["open"] and u1["close"] < u1["open"] and u["close"] > u1["open"]:
-        puntos_compra += 1
-        lista_confirmaciones.append("✅ Grupo11: Vela envolvente alcista")
-    if u["close"] < u["open"] and u1["close"] > u1["open"] and u["close"] < u1["open"]:
-        puntos_venta += 1
-        lista_confirmaciones.append("✅ Grupo11: Vela envolvente bajista")
-
-    # Grupo 13 — Validar que los datos no estén vacíos
-    if not pd.isna(u["close"]) and not pd.isna(u["ema21"]) and not pd.isna(u["rsi"]):
-        puntos_compra += 1
-        puntos_venta += 1
-        lista_confirmaciones.append("✅ Grupo13: Todos los datos de la vela son válidos")
-
-    # Grupo 14 — Filtro antitrampa
-    if u["adx"] < 50:
-        puntos_compra += 1
-        puntos_venta += 1
-        lista_confirmaciones.append("✅ Grupo14: Evitando movimiento falso y extremo")
-
-    # Grupo 17 — Gestión de riesgo, rechazar volatilidad muy baja
-    if u["atr"] < 0.00015:
-        lista_contradicciones.append("⚠️ Grupo17: Volatilidad muy baja, NO operar en M5")
-
-    if puntos_compra > puntos_venta:
-        ganador = "COMPRA"
+# ---------------- CONTEXTO, PRICE ACTION Y FILTROS ----------------
+def detectar_regimen(d):
+    r = d.iloc[-1]
+    adx = float(r.get("adx", 0) or 0)
+    atr = float(r.get("atr", 0) or 0)
+    close = float(r["close"])
+    atr_pct = atr / close if close else 0
+    if adx >= 25:
+        regime = "TENDENCIA"
+    elif adx <= 18:
+        regime = "LATERAL"
     else:
-        ganador = "VENTA"
+        regime = "TRANSICION"
+    if atr_pct > 0.004:
+        regime += " / VOLATILIDAD ALTA"
+    elif atr_pct < 0.0005:
+        regime += " / VOLATILIDAD BAJA"
+    return regime
 
-    return ganador, puntos_compra, puntos_venta, lista_confirmaciones, lista_contradicciones
 
-# ==============================================
-# ⏱️ CALCULAR SEGUNDOS QUE FALTAN PARA CERRAR LA VELA M5
-# ==============================================
-def segundos_faltantes_vela_m5():
-    ahora = datetime.now()
-    minuto_actual = ahora.minute
-    resto = minuto_actual % 5
-    segundos_hasta_cerrar = ((5 - resto) * 60) - ahora.second
-    return segundos_hasta_cerrar
+def evaluar_estructura(d):
+    """Devuelve puntaje direccional por estructura, ruptura y barrida de extremos."""
+    buy = sell = 0
+    notas_buy, notas_sell, alertas = [], [], []
+    if len(d) < 25:
+        return buy, sell, notas_buy, notas_sell, alertas
+    r, prev = d.iloc[-1], d.iloc[-2]
+    recent = d.iloc[-21:-1]
+    hi, lo = recent["high"].max(), recent["low"].min()
+    close, open_, high, low = float(r.close), float(r.open), float(r.high), float(r.low)
+    prev_close = float(prev.close)
+    body = abs(close-open_)
+    candle_range = max(high-low, 1e-12)
+    upper_wick, lower_wick = high-max(close, open_), min(close, open_)-low
+    # Rupturas con cierre, no solo mecha.
+    if close > hi:
+        buy += 8; notas_buy.append("cierre rompe resistencia reciente")
+    if close < lo:
+        sell += 8; notas_sell.append("cierre rompe soporte reciente")
+    # Barridas de liquidez y recuperaciÃ³n del nivel.
+    if low < lo and close > lo:
+        buy += 7; notas_buy.append("barrida inferior y recuperaciÃ³n")
+    if high > hi and close < hi:
+        sell += 7; notas_sell.append("barrida superior y rechazo")
+    # Velas con rechazo y cuerpo en direcciÃ³n.
+    if lower_wick > body*1.5 and close > open_:
+        buy += 4; notas_buy.append("rechazo de precio por abajo")
+    if upper_wick > body*1.5 and close < open_:
+        sell += 4; notas_sell.append("rechazo de precio por arriba")
+    if body/candle_range > 0.65 and close > open_:
+        buy += 3; notas_buy.append("vela alcista con cuerpo amplio")
+    elif body/candle_range > 0.65 and close < open_:
+        sell += 3; notas_sell.append("vela bajista con cuerpo amplio")
+    # Aviso de vela excepcional, posible agotamiento.
+    if candle_range > float(r.atr)*2.2 if pd.notna(r.atr) else False:
+        alertas.append("vela demasiado amplia: posible movimiento agotado")
+    # Impulso reciente de 3 velas.
+    move3 = close - float(d.iloc[-4].close)
+    if move3 > 0:
+        buy += 2; notas_buy.append("impulso corto positivo")
+    elif move3 < 0:
+        sell += 2; notas_sell.append("impulso corto negativo")
+    return buy, sell, notas_buy, notas_sell, alertas
 
-# ==============================================
-# 🤖 COMANDOS DE TELEGRAM
-# ==============================================
+
+# ---------------- PUNTUACION DIRECCIONAL ----------------
+def puntuacion_tecnica(d):
+    """Evalua COMPRA y VENTA por separado; score tecnico, no probabilidad."""
+    r = d.iloc[-1]
+    buy = sell = 0
+    nb, ns, alerts = [], [], []
+    def val(k, default=np.nan):
+        try: return float(r[k])
+        except Exception: return default
+    close = val("close")
+    # Tendencia por EMAs cortas y medias.
+    if val("ema9") > val("ema21"):
+        buy += 8; nb.append("EMA9 sobre EMA21")
+    elif val("ema9") < val("ema21"):
+        sell += 8; ns.append("EMA9 bajo EMA21")
+    if val("ema21") > val("ema50"):
+        buy += 8; nb.append("EMA21 sobre EMA50")
+    elif val("ema21") < val("ema50"):
+        sell += 8; ns.append("EMA21 bajo EMA50")
+    if pd.notna(val("ema200")):
+        if close > val("ema200"):
+            buy += 6; nb.append("precio sobre EMA200")
+        elif close < val("ema200"):
+            sell += 6; ns.append("precio bajo EMA200")
+    # MACD momentum.
+    if val("macd_hist") > 0 and val("macd") > val("macd_signal"):
+        buy += 9; nb.append("MACD alcista")
+    elif val("macd_hist") < 0 and val("macd") < val("macd_signal"):
+        sell += 9; ns.append("MACD bajista")
+    # RSI sin comprar/vender ciegamente en extremos.
+    rsi = val("rsi")
+    if 52 <= rsi <= 68:
+        buy += 5; nb.append("RSI con fuerza compradora")
+    elif 32 <= rsi <= 48:
+        sell += 5; ns.append("RSI con fuerza vendedora")
+    elif rsi >= 75:
+        alerts.append("RSI sobrecomprado")
+    elif rsi <= 25:
+        alerts.append("RSI sobrevendido")
+    # ADX y direccion DI.
+    adx, pdi, mdi = val("adx"), val("plus_di"), val("minus_di")
+    if adx >= 20:
+        if pdi > mdi:
+            buy += 8; nb.append("ADX confirma fuerza DI+")
+        elif mdi > pdi:
+            sell += 8; ns.append("ADX confirma fuerza DI-")
+    elif adx < 16:
+        alerts.append("ADX bajo: mercado poco tendencial")
+    # Supertrend.
+    if val("supertrend_dir") > 0:
+        buy += 6; nb.append("Supertrend alcista")
+    elif val("supertrend_dir") < 0:
+        sell += 6; ns.append("Supertrend bajista")
+    # Bollinger: posicion y reversa solo en extremos, no asumir por tocar banda.
+    if close > val("bb_mid") and close < val("bb_high"):
+        buy += 3; nb.append("precio en mitad superior Bollinger")
+    elif close < val("bb_mid") and close > val("bb_low"):
+        sell += 3; ns.append("precio en mitad inferior Bollinger")
+    if close <= val("bb_low") and rsi < 35:
+        buy += 3; nb.append("extremo inferior con RSI bajo: rebote posible")
+    if close >= val("bb_high") and rsi > 65:
+        sell += 3; ns.append("extremo superior con RSI alto: rechazo posible")
+    # Stochastic, CCI, Williams: confirmaciones de momentum/agotamiento.
+    k, st_d = val("stoch_k"), val("stoch_d")
+    if k > st_d and k < 80:
+        buy += 4; nb.append("Stochastic cruza/acompaÃ±a al alza")
+    elif k < st_d and k > 20:
+        sell += 4; ns.append("Stochastic cruza/acompaÃ±a a la baja")
+    cci, will = val("cci"), val("williams")
+    if cci > 50 and will > -50:
+        buy += 3; nb.append("CCI y Williams favorecen compra")
+    elif cci < -50 and will < -50:
+        sell += 3; ns.append("CCI y Williams favorecen venta")
+    # Volatilidad: penalizacion simetrica si demasiado baja/alta.
+    atr_pct = val("atr")/close if close else 0
+    if atr_pct < 0.00035:
+        buy -= 2; sell -= 2; alerts.append("volatilidad muy baja")
+    elif atr_pct > 0.006:
+        buy -= 4; sell -= 4; alerts.append("volatilidad extrema: riesgo de latigazo")
+    # VWAP solo si API aporta volumen real (FX normalmente no lo trae).
+    if "volume" in d.columns and d["volume"].notna().sum() > 25 and (d["volume"] > 0).sum() > 25:
+        try:
+            vwap = VolumeWeightedAveragePrice(d["high"], d["low"], d["close"], d["volume"], window=14).volume_weighted_average_price().iloc[-1]
+            if close > vwap:
+                buy += 2; nb.append("precio sobre VWAP")
+            elif close < vwap:
+                sell += 2; ns.append("precio bajo VWAP")
+        except Exception:
+            pass
+    structure_buy, structure_sell, structure_nb, structure_ns, structure_alerts = evaluar_estructura(d)
+    buy += structure_buy; sell += structure_sell
+    nb.extend(structure_nb); ns.extend(structure_ns); alerts.extend(structure_alerts)
+    # Contexto lateral: favorece rechazo en extremos del rango, reduce perseguir rupturas.
+    regime = detectar_regimen(d)
+    if "LATERAL" in regime:
+        if close <= d.iloc[-20:]["low"].min() + val("atr")*0.35:
+            buy += 4; nb.append("zona baja del rango lateral")
+        if close >= d.iloc[-20:]["high"].max() - val("atr")*0.35:
+            sell += 4; ns.append("zona alta del rango lateral")
+        # Reducir seÃ±ales de momentum excesivas en rango.
+        buy = max(0, buy-2); sell = max(0, sell-2)
+    return max(0, min(100, buy)), max(0, min(100, sell)), nb, ns, alerts, regime
+
+
+# ---------------- MULTI-TEMPORALIDAD / RANKING ----------------
+def direccion_tf(df):
+    if df is None:
+        return None
+    d = calcular_indicadores(df)
+    if d is None:
+        return None
+    r = d.iloc[-1]
+    if r["ema9"] > r["ema21"] and r["macd_hist"] > 0 and r["plus_di"] >= r["minus_di"]:
+        return "COMPRA"
+    if r["ema9"] < r["ema21"] and r["macd_hist"] < 0 and r["minus_di"] >= r["plus_di"]:
+        return "VENTA"
+    if r["ema9"] > r["ema21"]:
+        return "COMPRA"
+    if r["ema9"] < r["ema21"]:
+        return "VENTA"
+    return None
+
+
+async def analizar_par(par):
+    m5 = await asyncio.to_thread(get_cached_candles, par, "5min", M5_TTL)
+    d5 = calcular_indicadores(m5)
+    if d5 is None:
+        return None
+    buy, sell, nb, ns, alerts, regime = puntuacion_tecnica(d5)
+    direction = "COMPRA" if buy >= sell else "VENTA"
+    base = buy if direction == "COMPRA" else sell
+    opposite = sell if direction == "COMPRA" else buy
+    return {"par": par, "m5": d5, "buy": buy, "sell": sell, "direction": direction,
+            "base": base, "opposite": opposite, "notes_buy": nb, "notes_sell": ns,
+            "alerts": alerts, "regime": regime, "score": base, "mtf": {}}
+
+async def confirmar_mtf(item):
+    par, direction = item["par"], item["direction"]
+    # Actualiza temporalidades superiores con TTL amplio para evitar sobrecargar API.
+    confirmations = {}
+    for interval in ("15min", "30min", "1h"):
+        df = await asyncio.to_thread(get_cached_candles, par, interval, HTF_TTL)
+        confirmations[interval] = direccion_tf(df)
+    matches = sum(v == direction for v in confirmations.values())
+    opposing = sum(v is not None and v != direction for v in confirmations.values())
+    # Peso MTF pequeÃ±o, para que no se sature el puntaje base.
+    final = int(round(item["score"] * 0.78 + matches * 5 - opposing * 3))
+    item["score_final"] = max(0, min(100, final))
+    item["mtf"] = confirmations
+    item["mtf_matches"] = matches
+    item["mtf_opposing"] = opposing
+    return item
+
+
+# ---------------- FORMATO DE SENAL / HISTORIAL ----------------
+def calidad(score, diferencia):
+    if score >= 75 and diferencia >= 15:
+        return "FUERTE"
+    if score >= 60 and diferencia >= 9:
+        return "MODERADA"
+    return "DEBIL"
+
+
+def formato_senal(item):
+    direction = item["direction"]
+    score = item.get("score_final", item["score"])
+    diff = abs(item["buy"] - item["sell"])
+    quality = calidad(score, diff)
+    mtf = item.get("mtf", {})
+    mtf_text = " | ".join(f"{tf}: {val or 'NEUTRAL'}" for tf, val in mtf.items()) or "pendiente"
+    notas = item["notes_buy"] if direction == "COMPRA" else item["notes_sell"]
+    notas = notas[:5]
+    alerts = item["alerts"][:4]
+    tipo = "CALL (COMPRA)" if direction == "COMPRA" else "PUT (VENTA)"
+    return (
+        f"ð SENAL TECNICA M5\n\n"
+        f"ð± Par: {item['par']}\n"
+        f"ð Direccion: {tipo}\n"
+        f"â± Expiracion: 5 minutos\n"
+        f"ð· Calidad: {quality}\n"
+        f"ð Puntuacion tecnica: {score}/100\n"
+        f"ð Compra: {item['buy']} | Venta: {item['sell']}\n"
+        f"ð Mercado: {item['regime']}\n"
+        f"ð§­ Confirmacion MTF: {mtf_text}\n\n"
+        f"â Analisis: {', '.join(notas) if notas else 'direccion seleccionada por comparacion tecnica'}\n"
+        f"â ï¸ Alertas: {', '.join(alerts) if alerts else 'sin alertas destacadas'}\n\n"
+        f"â¹ï¸ Puntuacion tecnica, no representa probabilidad ni garantiza resultado."
+    )
+
+# ---------------- COMANDOS TELEGRAM (PRESERVADOS) ----------------
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text("🤖 BOT M5 ACTIVO\nPulsa /senal para comenzar a analizar")
+    await update.message.reply_text("ð¤ Bot de seÃ±ales activo. Usa /senal para iniciar el anÃ¡lisis M5.")
+
 
 async def estado(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text("✅ Bot conectado a Twelve Data y activo")
+    await update.message.reply_text("ð¢ Bot activo y conectado. Usa /senal para analizar el mercado.")
 
-async def pares(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    texto = "📋 Lista de pares que escaneo (EUR/USD al final):\n"
-    for p in todos_los_pares:
-        texto += f"* {p}\n"
-    await update.message.reply_text(texto)
+
+async def pares_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text("ð Pares disponibles:\n" + "\n".join(pares))
+
 
 async def estrategias(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    texto = "📚 20 Grupos + Estrategia Libre Adaptable (M5):\n"
-    texto += "* Grupo1: Estructura EMA9, EMA21, EMA50, EMA200\n"
-    texto += "* Grupo2: Acción del precio, cuerpo y mechas de velas\n"
-    texto += "* Grupo3: ADX, +DI, -DI para medir fuerza de tendencia\n"
-    texto += "* Grupo4: MACD línea, señal, histograma + RSI\n"
-    texto += "* Grupo5: ATR y Bollinger, AFINADO PARA VOLATILIDAD M5\n"
-    texto += "* Grupo6: Soportes y resistencias de 20 velas\n"
-    texto += "* Grupo7: Barrido de mínimos y máximos, liquidez\n"
-    texto += "* Grupo8: SMC, zona de descuento y zona de prima\n"
-    texto += "* Grupo9: RSI, Williams %R y CCI para sobreventa / sobrecompra\n"
-    texto += "* Grupo10: Pullback rebotando sobre la EMA21\n"
-    texto += "* Grupo11: Vela envolvente alcista y bajista\n"
-    texto += "* Grupo12: Confirmación extra en M15, M30 y H1\n"
-    texto += "* Grupo13: Validación de que los datos no estén vacíos\n"
-    texto += "* Grupo14: Filtro antitrampe para evitar movimientos falsos\n"
-    texto += "* Grupo17: Gestión de riesgo, rechazar volatilidad muy baja en M5\n"
-    texto += "* Grupo18: Escaneo automático de TODOS los pares\n"
-    texto += "* Grupo19: Guardar cada señal en el historial\n"
-    texto += "* Grupo20: Comandos y formato final del mensaje en Telegram\n"
-    texto += "* ✨ Estrategia Libre: Busca automáticamente la estrategia que mejor se adapte al gráfico\n"
+    texto = (
+        "ð§  Estrategias activas:\n"
+        "â¢ Tendencia EMA 9/21/50/200\nâ¢ MACD y momentum\nâ¢ RSI, ADX y DI+/DI-\n"
+        "â¢ Supertrend y ATR\nâ¢ Bollinger, Stochastic, CCI y Williams %R\n"
+        "â¢ Soporte/resistencia, ruptura y rechazo\nâ¢ Barridas de liquidez (sweep)\n"
+        "â¢ Price action y contexto de volatilidad\nâ¢ Confirmacion M15, M30 y H1\n"
+        "â¢ Seleccion por puntuacion tecnica comparativa\n\n"
+        "La puntuacion no es una probabilidad ni una garantia de ganancia."
+    )
     await update.message.reply_text(texto)
+
 
 async def resultados(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    total = len(historial_señales)
-    texto = f"📊 Total de señales guardadas: {total}\n"
-    for s in historial_señales:
-        texto += f"* {s['hora']} — {s['tipo']} — {s['par']} — Puntos: {s['puntos']}\n"
+    if not historial_seÃ±ales:
+        await update.message.reply_text("Todavia no hay seÃ±ales registradas.")
+        return
+    ultimas = historial_seÃ±ales[-10:][::-1]
+    texto = "ð Ultimas seÃ±ales:\n\n"
+    for s in ultimas:
+        texto += f"{s['hora']} | {s['par']} | {s['direccion']} | {s['score']}/100\n"
     await update.message.reply_text(texto)
 
+
 async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text("🔍 Recibido! Me quedo calculando MILIMÉTRICAMENTE TODO el mercado, TODOS los pares, volatilidad, estrategias y movimientos...\n⏳ Esperaré automáticamente hasta que falten 20 segundos para cerrar la vela M5")
+    msg = await update.message.reply_text("ð Analizando los pares y comparando oportunidades...\nLa seÃ±al se enviarÃ¡ al acercarse el cierre de la vela M5.")
+    ultima_senal = None
+    try:
+        while True:
+            # Se recalcula el ranking en cada vuelta; las velas se refrescan segÃºn TTL.
+            resultados_scan = await asyncio.gather(*(analizar_par(p) for p in pares), return_exceptions=True)
+            candidatos = [x for x in resultados_scan if isinstance(x, dict)]
+            if candidatos:
+                candidatos.sort(key=lambda x: x["score"], reverse=True)
+                shortlist = candidatos[:4]
+                # Confirma MTF en los mejores 4; cache reduce llamadas repetidas.
+                mtf_items = await asyncio.gather(*(confirmar_mtf(x) for x in shortlist), return_exceptions=True)
+                validos = [x for x in mtf_items if isinstance(x, dict)]
+                if validos:
+                    validos.sort(key=lambda x: x.get("score_final", x["score"]), reverse=True)
+                    mejor = validos[0]
+                    ahora = datetime.now()
+                    segundos_restantes = 300 - (ahora.minute * 60 + ahora.second) % 300
+                    # Espera hasta los ultimos 20 segundos de la vela M5.
+                    if segundos_restantes <= 20:
+                        texto = formato_senal(mejor)
+                        await update.message.reply_text(texto)
+                        historial_seÃ±ales.append({
+                            "hora": ahora.strftime("%H:%M:%S"), "par": mejor["par"],
+                            "direccion": mejor["direction"], "score": mejor.get("score_final", mejor["score"])
+                        })
+                        try:
+                            await msg.edit_text("â SeÃ±al enviada. Usa /senal nuevamente para otra bÃºsqueda.")
+                        except Exception:
+                            pass
+                        return
+                    # Actualiza el usuario sin saturar el chat.
+                    if int(segundos_restantes) % 30 == 0:
+                        try:
+                            await msg.edit_text(f"ð Comparando {len(candidatos)} pares...\nâ³ PrÃ³xima seÃ±al en {segundos_restantes} segundos (ventana de 20 s antes del cierre M5).\nMejor por ahora: {mejor['par']} ({mejor['direction']}, {mejor.get('score_final', mejor['score'])}/100)")
+                        except Exception:
+                            pass
+            await asyncio.sleep(1)
+    except Exception as e:
+        await update.message.reply_text(f"â ï¸ Error durante el anÃ¡lisis: {e}")
 
-    mejor_simbolo = ""
-    mejor_puntos = 0
-    mejor_tipo = "COMPRA"
-    mejor_confirmaciones = []
-    mejor_contradicciones = []
-    nombre_estrategia_libre_final = ""
 
-    while True:
-        seg = segundos_faltantes_vela_m5()
-
-        temp_mejor_simbolo = ""
-        temp_mejor_puntos = 0
-        temp_mejor_tipo = "COMPRA"
-        temp_mejor_confirmaciones = []
-        temp_mejor_contradicciones = []
-        temp_nombre_estrategia_libre = ""
-
-        for simbolo in todos_los_pares:
-            df_m5 = obtener_velas(simbolo, "5min")
-            if df_m5 is None:
-                continue
-            df_m5 = calcular_indicadores(df_m5)
-
-            nombre_estrategia_libre, tipo_estrategia_libre = buscar_estrategia_libre(df_m5)
-            resultado, pc, pv, conf, cont = evaluar_20_grupos(df_m5)
-
-            if nombre_estrategia_libre is not None:
-                if tipo_estrategia_libre == "COMPRA":
-                    pc += 3
-                    conf.append(f"✅ Estrategia libre: {nombre_estrategia_libre}")
-                if tipo_estrategia_libre == "VENTA":
-                    pv += 3
-                    conf.append(f"✅ Estrategia libre: {nombre_estrategia_libre}")
-
-            df_m15 = obtener_velas(simbolo, "15min")
-            df_m30 = obtener_velas(simbolo, "30min")
-            df_h1 = obtener_velas(simbolo, "1h")
-
-            if df_m15 is not None:
-                df_m15 = calcular_indicadores(df_m15)
-                res_m15, _, _, _, _ = evaluar_20_grupos(df_m15)
-                if res_m15 == resultado:
-                    pc += 2
-                    pv += 2
-                    conf.append("✅ Confirmación en M15")
-
-            if df_m30 is not None:
-                df_m30 = calcular_indicadores(df_m30)
-                res_m30, _, _, _, _ = evaluar_20_grupos(df_m30)
-                if res_m30 == resultado:
-                    pc += 2
-                    pv += 2
-                    conf.append("✅ Confirmación en M30")
-
-            if df_h1 is not None:
-                df_h1 = calcular_indicadores(df_h1)
-                res_h1, _, _, _, _ = evaluar_20_grupos(df_h1)
-                if res_h1 == resultado:
-                    pc += 2
-                    pv += 2
-                    conf.append("✅ Confirmación en H1")
-
-            total_puntos = pc if resultado == "COMPRA" else pv
-            if total_puntos > temp_mejor_puntos:
-                temp_mejor_puntos = total_puntos
-                temp_mejor_simbolo = simbolo
-                temp_mejor_tipo = resultado
-                temp_mejor_confirmaciones = conf
-                temp_mejor_contradicciones = cont
-                temp_nombre_estrategia_libre = nombre_estrategia_libre
-
-        mejor_simbolo = temp_mejor_simbolo
-        mejor_puntos = temp_mejor_puntos
-        mejor_tipo = temp_mejor_tipo
-        mejor_confirmaciones = temp_mejor_confirmaciones
-        mejor_contradicciones = temp_mejor_contradicciones
-        nombre_estrategia_libre_final = temp_nombre_estrategia_libre
-
-        if seg <= 20:
-            hora_entrada = datetime.now()
-            hora_vencimiento = hora_entrada + timedelta(minutes=5)
-            break
-
-        await asyncio.sleep(1)
-
-    historial_señales.append({
-        "par": mejor_simbolo,
-        "tipo": mejor_tipo,
-        "hora": hora_entrada.strftime("%H:%M"),
-        "puntos": mejor_puntos
-    })
-
-    if mejor_tipo == "COMPRA":
-        encabezado = "🟢 COMPRA (CALL)"
-    else:
-        encabezado = "🔴 VENTA (PUT)"
-
-    texto_final = f"{encabezado}\n\n"
-    texto_final += f"Par: {mejor_simbolo}\n\n"
-    texto_final += "Temporalidad: M5\n\n"
-    texto_final += "Expiración: 5 minutos\n\n"
-    texto_final += "Entrada: Próxima vela, después de confirmar el cierre.\n\n"
-    texto_final += f"✨ Estrategia libre encontrada: {nombre_estrategia_libre_final}\n\n"
-    texto_final += "Análisis: 1° Estrategia libre adaptada + 2° Comparación con los 20 grupos + Volatilidad ATR\n\n"
-    texto_final += "Confirmaciones:\n"
-
-    for c in mejor_confirmaciones:
-        texto_final += f"* {c}\n"
-
-    texto_final += f"\nFiltros superados: {mejor_puntos}\n"
-
-    if len(mejor_contradicciones) == 0:
-        texto_final += "\nContradicciones: Ninguna detectada.\n"
-    else:
-        texto_final += "\nContradicciones:\n"
-        for co in mejor_contradicciones:
-            texto_final += f"* {co}\n"
-
-    texto_final += "\nEstado: Señal validada por el sistema."
-    await update.message.reply_text(texto_final)
-
-# ==============================================
-# 🚀 FUNCIÓN PRINCIPAL ASYNC
-# ==============================================
-async def main():
-    application = ApplicationBuilder().token(BOT_TOKEN).build()
-
-    start_handler = CommandHandler("start", start)
-    estado_handler = CommandHandler("estado", estado)
-    pares_handler = CommandHandler("pares", pares)
-    estrategias_handler = CommandHandler("estrategias", estrategias)
-    resultados_handler = CommandHandler("resultados", resultados)
-    senal_handler = CommandHandler("senal", senal)
-
-    application.add_handler(start_handler)
-    application.add_handler(estado_handler)
-    application.add_handler(pares_handler)
-    application.add_handler(estrategias_handler)
-    application.add_handler(resultados_handler)
-    application.add_handler(senal_handler)
-
-    async with application:
-        await application.start()
-        await asyncio.gather(
-            application.updater.start_polling(),
-            asyncio.to_thread(iniciar_ping)
-        )
+# ---------------- INICIO / DESPLIEGUE ----------------
+def main():
+    if not BOT_TOKEN:
+        raise RuntimeError("Falta la variable BOT_TOKEN")
+    if not TWELVE_DATA_API_KEY:
+        raise RuntimeError("Falta la variable TWELVE_DATA_API_KEY")
+    app = ApplicationBuilder().token(BOT_TOKEN).build()
+    app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("estado", estado))
+    app.add_handler(CommandHandler("pares", pares_cmd))
+    app.add_handler(CommandHandler("estrategias", estrategias))
+    app.add_handler(CommandHandler("resultados", resultados))
+    app.add_handler(CommandHandler("senal", senal))
+    threading.Thread(target=iniciar_ping, daemon=True).start()
+    print("Bot iniciado")
+    app.run_polling()
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    main()
