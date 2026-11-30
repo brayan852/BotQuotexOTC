@@ -2,6 +2,7 @@ import os
 import asyncio
 from datetime import datetime
 from http.server import HTTPServer, BaseHTTPRequestHandler
+import threading
 import pandas as pd
 import numpy as np
 import ta
@@ -373,18 +374,24 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(texto_final)
 
 # ==============================================
-# 🚀 INICIAR CORREGIDO
+# 🚀 INICIAR — CORREGIDO DEFINITIVO
 # ==============================================
-async def main():
-    import threading
+def main():
+    # Levantamos el servidor ping primero en un hilo aparte
     threading.Thread(target=iniciar_ping, daemon=True).start()
+
+    # Creamos la aplicación de Telegram
     application = ApplicationBuilder().token(BOT_TOKEN).build()
+
+    # Agregamos todos los comandos
     application.add_handler(CommandHandler("start", start))
     application.add_handler(CommandHandler("estado", estado))
     application.add_handler(CommandHandler("pares", pares))
     application.add_handler(CommandHandler("resultados", resultados))
     application.add_handler(CommandHandler("senal", senal))
-    await application.run_polling()
+
+    # Arrancamos el bot con run_polling() normal
+    application.run_polling()
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    main()
