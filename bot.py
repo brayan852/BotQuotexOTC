@@ -95,7 +95,7 @@ def calcular_indicadores(df):
     return df
 
 # ==============================================
-# 🔎 ESTRATEGIAS LIBRES PARA BUSCAR LA QUE MEJOR SE ADAPTE AL GRÁFICO
+# 🔎 ESTRATEGIAS LIBRES ADAPTABLES
 # ==============================================
 def buscar_estrategia_libre(df):
     u = df.iloc[-1]
@@ -125,7 +125,11 @@ def buscar_estrategia_libre(df):
 
         {"nombre": "MACD cruce de histograma",
          "condicion_compra": u["macd_hist"] > 0 and u1["macd_hist"] < 0,
-         "condicion_venta": u["macd_hist"] < 0 and u1["macd_hist"] > 0}
+         "condicion_venta": u["macd_hist"] < 0 and u1["macd_hist"] > 0},
+
+        {"nombre": "Alta volatilidad ATR",
+         "condicion_compra": u["atr"] > 0.0004 and u["close"] > u["bb_med"],
+         "condicion_venta": u["atr"] > 0.0004 and u["close"] < u["bb_med"]}
     ]
 
     mejor_estrategia = None
@@ -142,7 +146,7 @@ def buscar_estrategia_libre(df):
     return mejor_estrategia, tipo_estrategia
 
 # ==============================================
-# 🧮 EVALUACIÓN COMPLETA DE LOS 20 GRUPOS + ESTRATEGIA LIBRE
+# 🧮 EVALUACIÓN DE LOS 20 GRUPOS + AFINADO EN VOLATILIDAD
 # ==============================================
 def evaluar_20_grupos(df):
     u = df.iloc[-1]
@@ -211,11 +215,16 @@ def evaluar_20_grupos(df):
         puntos_venta += 1
         lista_confirmaciones.append("✅ Grupo4: MACD cruce bajista + RSI por debajo de 50")
 
-    # GRUPO 5 — VOLATILIDAD: ATR, Bandas de Bollinger
-    if u["atr"] > 0.0003:
+    # GRUPO 5 — VOLATILIDAD: ATR, Bandas de Bollinger (AFINADO PARA M5)
+    if u["atr"] > 0.0004:
+        puntos_compra += 2
+        puntos_venta += 2
+        lista_confirmaciones.append("✅ Grupo5: ATR confirma volatilidad ALTA ideal para M5")
+    elif u["atr"] > 0.0002:
         puntos_compra += 1
         puntos_venta += 1
-        lista_confirmaciones.append("✅ Grupo5: ATR confirma volatilidad suficiente")
+        lista_confirmaciones.append("✅ Grupo5: ATR confirma volatilidad moderada")
+
     if u["close"] > u["bb_med"]:
         puntos_compra += 1
         lista_confirmaciones.append("✅ Grupo5: Precio por encima de la media de Bollinger")
@@ -281,8 +290,7 @@ def evaluar_20_grupos(df):
         puntos_venta += 1
         lista_confirmaciones.append("✅ Grupo11: Vela envolvente bajista")
 
-    # GRUPO 12 — MULTITEMPORAL: Se confirma aparte con M30 y H1
-
+    # GRUPO 12 — MULTITEMPORAL: Confirmación extra
     # GRUPO 13 — FILTROS ANTIERROR: Verificar que los valores no estén vacíos
     if not pd.isna(u["close"]) and not pd.isna(u["ema21"]) and not pd.isna(u["rsi"]):
         puntos_compra += 1
@@ -296,17 +304,14 @@ def evaluar_20_grupos(df):
         lista_confirmaciones.append("✅ Grupo14: Evitando movimiento falso y extremo")
 
     # GRUPO 15 — ESTADÍSTICA: Se calcula después usando el historial guardado
-
     # GRUPO 16 — CONTROL DE CALIDAD: Se usa para sumar el total de puntos
 
-    # GRUPO 17 — GESTIÓN DE RIESGO: Marcar contradicción si la volatilidad es demasiado baja
-    if u["atr"] < 0.0001:
-        lista_contradicciones.append("⚠️ Grupo17: Volatilidad demasiado baja, operación muy riesgosa")
+    # GRUPO 17 — GESTIÓN DE RIESGO: AFINADO PARA M5
+    if u["atr"] < 0.00015:
+        lista_contradicciones.append("⚠️ Grupo17: Volatilidad muy baja, NO operar en M5")
 
-    # GRUPO 18 — ESCANEO DE PARES: Se hace en el bucle principal recorriendo todos los pares
-
+    # GRUPO 18 — ESCANEO DE PARES: Se hace en el bucle principal
     # GRUPO 19 — APRENDIZAJE: Guardar cada señal en el historial
-
     # GRUPO 20 — COMANDOS Y FORMATO DE MENSAJE DE TELEGRAM
 
     # 🔥 ESTRATEGIA LIBRE: Buscar la que mejor se adapte a este gráfico
@@ -328,20 +333,20 @@ def evaluar_20_grupos(df):
     return ganador, puntos_compra, puntos_venta, lista_confirmaciones, lista_contradicciones
 
 # ==============================================
-# ⏱️ CALCULAR CUÁNTOS SEGUNDOS FALTAN PARA CERRAR LA VELA M15
+# ⏱️ CALCULAR CUÁNTOS SEGUNDOS FALTAN PARA CERRAR LA VELA M5
 # ==============================================
-def segundos_faltantes_vela_m15():
+def segundos_faltantes_vela_m5():
     ahora = datetime.now()
     minuto_actual = ahora.minute
-    resto = minuto_actual % 15
-    segundos_hasta_cerrar = ((15 - resto) * 60) - ahora.second
+    resto = minuto_actual % 5
+    segundos_hasta_cerrar = ((5 - resto) * 60) - ahora.second
     return segundos_hasta_cerrar
 
 # ==============================================
 # 🤖 COMANDOS DE TELEGRAM
 # ==============================================
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text("🤖 BOT M15 ACTIVO\nPulsa /senal para comenzar a analizar")
+    await update.message.reply_text("🤖 BOT M5 ACTIVO\nPulsa /senal para comenzar a analizar")
 
 async def estado(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text("✅ Bot conectado a Twelve Data y activo")
@@ -353,22 +358,22 @@ async def pares(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(texto)
 
 async def estrategias(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    texto = "📚 20 Grupos + Estrategia Libre Adaptable:\n"
+    texto = "📚 20 Grupos + Estrategia Libre Adaptable (M5):\n"
     texto += "* Grupo1: Estructura EMA9, EMA21, EMA50, EMA200\n"
     texto += "* Grupo2: Acción del precio, cuerpo y mechas de velas\n"
     texto += "* Grupo3: ADX, +DI, -DI para medir fuerza de tendencia\n"
     texto += "* Grupo4: MACD línea, señal, histograma + RSI\n"
-    texto += "* Grupo5: ATR y Bandas de Bollinger para volatilidad\n"
+    texto += "* Grupo5: ATR y Bollinger, AFINADO PARA VOLATILIDAD M5\n"
     texto += "* Grupo6: Soportes y resistencias de 20 velas\n"
     texto += "* Grupo7: Barrido de mínimos y máximos, liquidez\n"
     texto += "* Grupo8: SMC, zona de descuento y zona de prima\n"
     texto += "* Grupo9: RSI, Williams %R y CCI para reversiones\n"
     texto += "* Grupo10: Pullback rebotando sobre la EMA21\n"
     texto += "* Grupo11: Patrón de vela envolvente alcista/bajista\n"
-    texto += "* Grupo12: Confirmación extra en M30 y H1\n"
+    texto += "* Grupo12: Confirmación extra en M15, M30 y H1\n"
     texto += "* Grupo13: Filtro para validar que los datos no estén vacíos\n"
     texto += "* Grupo14: Filtro antitramps para evitar movimientos falsos\n"
-    texto += "* Grupo17: Gestión de riesgo, evitar volatilidad muy baja\n"
+    texto += "* Grupo17: Gestión de riesgo, rechazar volatilidad muy baja en M5\n"
     texto += "* Grupo18: Escaneo automático de todos los pares\n"
     texto += "* Grupo19: Guardar cada señal en el historial\n"
     texto += "* Grupo20: Comandos y formato de mensaje en Telegram\n"
@@ -383,15 +388,15 @@ async def resultados(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(texto)
 
 async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text("🔍 Estoy analizando el mercado...\n⏳ Voy a esperar hasta que falten 20 segundos para cerrar la vela M15")
+    await update.message.reply_text("🔍 Estoy analizando el mercado...\n⏳ Voy a esperar hasta que falten 20 segundos para cerrar la vela M5")
 
     max_espera = 120
     contador = 0
     while contador < max_espera:
-        seg = segundos_faltantes_vela_m15()
+        seg = segundos_faltantes_vela_m5()
         if seg <= 20:
             hora_entrada = datetime.now()
-            hora_vencimiento = hora_entrada + timedelta(minutes=15)
+            hora_vencimiento = hora_entrada + timedelta(minutes=5)
             break
         await asyncio.sleep(1)
         contador += 1
@@ -403,15 +408,24 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
     mejor_contradicciones = []
 
     for simbolo in todos_los_pares:
-        df_m15 = obtener_velas(simbolo, "15min")
-        if df_m15 is None:
+        df_m5 = obtener_velas(simbolo, "5min")
+        if df_m5 is None:
             continue
-        df_m15 = calcular_indicadores(df_m15)
-        resultado, pc, pv, conf, cont = evaluar_20_grupos(df_m15)
+        df_m5 = calcular_indicadores(df_m5)
+        resultado, pc, pv, conf, cont = evaluar_20_grupos(df_m5)
 
-        # GRUPO 12 — Confirmación extra en M30 y H1
+        # GRUPO 12 — Confirmación extra en M15, M30 y H1
+        df_m15 = obtener_velas(simbolo, "15min")
         df_m30 = obtener_velas(simbolo, "30min")
         df_h1 = obtener_velas(simbolo, "1h")
+
+        if df_m15 is not None:
+            df_m15 = calcular_indicadores(df_m15)
+            res_m15, _, _, _, _ = evaluar_20_grupos(df_m15)
+            if res_m15 == resultado:
+                pc += 2
+                pv += 2
+                conf.append("✅ Confirmación en M15")
 
         if df_m30 is not None:
             df_m30 = calcular_indicadores(df_m30)
@@ -452,10 +466,10 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     texto_final = f"{encabezado}\n\n"
     texto_final += f"Par: {mejor_simbolo}\n\n"
-    texto_final += "Temporalidad: M15\n\n"
-    texto_final += "Expiración: 15 minutos\n\n"
+    texto_final += "Temporalidad: M5\n\n"
+    texto_final += "Expiración: 5 minutos\n\n"
     texto_final += "Entrada: Próxima vela, después de confirmar el cierre.\n\n"
-    texto_final += "Estrategia principal: Análisis combinado de los 20 grupos + Estrategia libre adaptada al gráfico\n\n"
+    texto_final += "Estrategia principal: Análisis combinado de los 20 grupos + Estrategia libre adaptada al gráfico + Volatilidad ATR\n\n"
     texto_final += "Confirmaciones:\n"
 
     for c in mejor_confirmaciones:
