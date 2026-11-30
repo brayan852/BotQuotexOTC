@@ -373,9 +373,9 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(texto_final)
 
 # ==============================================
-# 🚀 INICIAR
+# 🚀 INICIAR CORREGIDO
 # ==============================================
-def main():
+async def main():
     import threading
     threading.Thread(target=iniciar_ping, daemon=True).start()
     application = ApplicationBuilder().token(BOT_TOKEN).build()
@@ -384,7 +384,7 @@ def main():
     application.add_handler(CommandHandler("pares", pares))
     application.add_handler(CommandHandler("resultados", resultados))
     application.add_handler(CommandHandler("senal", senal))
-    application.run_polling()
+    await application.run_polling()
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())
