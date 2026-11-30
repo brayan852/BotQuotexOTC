@@ -1,4 +1,4 @@
-# ================================================================
+================================================================
 # BOT DE SENALES TELEGRAM - VERSION MEJORADA DE ESTRATEGIAS
 # Mantiene BOT_TOKEN, TWELVE_DATA_API_KEY, pares, comandos y ping.
 # ================================================================
@@ -30,7 +30,7 @@ pares = [
     "AUD/NZD", "CAD/JPY", "NZD/JPY", "EUR/AUD", "EUR/CHF",
     "GBP/CHF", "USD/CHF", "EUR/USD"
 ]
-historial_seÃ±ales = []
+historial_senales = []
 
 # ---------------- PING / SERVIDOR ----------------
 class PingHandler(BaseHTTPRequestHandler):
@@ -433,10 +433,10 @@ async def estrategias(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def resultados(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not historial_seÃ±ales:
+    if not historial_senales:
         await update.message.reply_text("Todavia no hay seÃ±ales registradas.")
         return
-    ultimas = historial_seÃ±ales[-10:][::-1]
+    ultimas = historial_senales[-10:][::-1]
     texto = "ð Ultimas seÃ±ales:\n\n"
     for s in ultimas:
         texto += f"{s['hora']} | {s['par']} | {s['direccion']} | {s['score']}/100\n"
@@ -466,7 +466,7 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     if segundos_restantes <= 20:
                         texto = formato_senal(mejor)
                         await update.message.reply_text(texto)
-                        historial_seÃ±ales.append({
+                        historial_senales.append({
                             "hora": ahora.strftime("%H:%M:%S"), "par": mejor["par"],
                             "direccion": mejor["direction"], "score": mejor.get("score_final", mejor["score"])
                         })
