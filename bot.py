@@ -314,17 +314,6 @@ def evaluar_20_grupos(df):
     # GRUPO 19 — APRENDIZAJE: Guardar cada señal en el historial
     # GRUPO 20 — COMANDOS Y FORMATO DE MENSAJE DE TELEGRAM
 
-    # 🔥 ESTRATEGIA LIBRE: Buscar la que mejor se adapte a este gráfico
-    nombre_estrategia_libre, tipo_estrategia_libre = buscar_estrategia_libre(df)
-
-    if nombre_estrategia_libre is not None:
-        if tipo_estrategia_libre == "COMPRA":
-            puntos_compra += 3
-            lista_confirmaciones.append(f"✅ Estrategia libre adaptada al gráfico: {nombre_estrategia_libre}")
-        if tipo_estrategia_libre == "VENTA":
-            puntos_venta += 3
-            lista_confirmaciones.append(f"✅ Estrategia libre adaptada al gráfico: {nombre_estrategia_libre}")
-
     if puntos_compra > puntos_venta:
         ganador = "COMPRA"
     else:
@@ -388,18 +377,17 @@ async def resultados(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(texto)
 
 async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text("🔍 Estoy analizando el mercado...\n⏳ Voy a esperar hasta que falten 20 segundos para cerrar la vela M5")
+    await update.message.reply_text("🔍 Recibido! Me quedo calculando milimétricamente todo el mercado, volatilidad, estrategias y movimientos...\n⏳ Esperaré automáticamente hasta que falten 20 segundos para cerrar la vela M5")
 
-    max_espera = 120
-    contador = 0
-    while contador < max_espera:
+    while True:
         seg = segundos_faltantes_vela_m5()
+
         if seg <= 20:
             hora_entrada = datetime.now()
             hora_vencimiento = hora_entrada + timedelta(minutes=5)
             break
+
         await asyncio.sleep(1)
-        contador += 1
 
     mejor_simbolo = ""
     mejor_puntos = 0
@@ -412,9 +400,22 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if df_m5 is None:
             continue
         df_m5 = calcular_indicadores(df_m5)
+
+        # 🔥 PRIMERO BUSCAMOS LA ESTRATEGIA LIBRE
+        nombre_estrategia_libre, tipo_estrategia_libre = buscar_estrategia_libre(df_m5)
+
+        # 🧮 DESPUÉS EVALUAMOS LOS 20 GRUPOS
         resultado, pc, pv, conf, cont = evaluar_20_grupos(df_m5)
 
-        # GRUPO 12 — Confirmación extra en M15, M30 y H1
+        if nombre_estrategia_libre is not None:
+            if tipo_estrategia_libre == "COMPRA":
+                pc += 3
+                conf.append(f"✅ Estrategia libre: {nombre_estrategia_libre}")
+            if tipo_estrategia_libre == "VENTA":
+                pv += 3
+                conf.append(f"✅ Estrategia libre: {nombre_estrategia_libre}")
+
+        # ✅ Confirmaciones extra en M15, M30 y H1
         df_m15 = obtener_velas(simbolo, "15min")
         df_m30 = obtener_velas(simbolo, "30min")
         df_h1 = obtener_velas(simbolo, "1h")
@@ -451,7 +452,6 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
             mejor_confirmaciones = conf
             mejor_contradicciones = cont
 
-    # GRUPO 19 — GUARDAR LA SEÑAL EN EL HISTORIAL
     historial_señales.append({
         "par": mejor_simbolo,
         "tipo": mejor_tipo,
@@ -469,7 +469,7 @@ async def senal(update: Update, context: ContextTypes.DEFAULT_TYPE):
     texto_final += "Temporalidad: M5\n\n"
     texto_final += "Expiración: 5 minutos\n\n"
     texto_final += "Entrada: Próxima vela, después de confirmar el cierre.\n\n"
-    texto_final += "Estrategia principal: Análisis combinado de los 20 grupos + Estrategia libre adaptada al gráfico + Volatilidad ATR\n\n"
+    texto_final += "Análisis: 1° Estrategia libre adaptada + 2° Comparación con los 20 grupos + Volatilidad ATR\n\n"
     texto_final += "Confirmaciones:\n"
 
     for c in mejor_confirmaciones:
